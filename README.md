@@ -256,6 +256,8 @@ const { start, stop, toggle, running, loading, loaded, error } = useSwarmCursors
 
 `running` / `loading` / `loaded` / `error` 是 ref，模板里会自动解包。
 
+`useSwarmCursors()` 也提供 `replay()`。它会终止当前绘制，在封面下重新采集当前页，保留标有 `data-swarm-persist` 的导航。默认静音；`replay({ sound: true, volume: 0.1 })` 只为这次重播开启声音，`volume` 范围为 0–1，默认 0.1。页面禁用效果或系统开启“减少动态效果”时会跳过重播。
+
 ### 3. Renderless 组件
 
 ```vue
@@ -277,6 +279,26 @@ const { start, stop, toggle, running, loading, loaded, error } = useSwarmCursors
 > 严格 CSP（`style-src 'self'`）下，`SwarmCursorsButton` 的默认内联样式可能会被浏览器拦掉；此时用 `SwarmCursorsTrigger` + 自己的 class 最稳。
 
 ---
+
+## 实时数字和指针样式
+
+给单个数字或冒号的纯文本元素添加 `data-swarm-glyph`。画面会照常逐字绘制，字符出现后跟随原元素的文本更新；未绘制的字符不会提前露出。用稳定的 Vue key，保持每个元素只包含一个 ASCII 数字或冒号。给数字固定宽度可以避免随数字变化而移动。
+
+```vue
+<time>
+  <span v-for="(glyph, index) in clockText.split('')" :key="index" data-swarm-glyph>{{ glyph }}</span>
+</time>
+```
+
+文字采集支持祖先上的正向水平和垂直 CSS 缩放（例如 `scale(1.25)` 或 `scaleX(1.08)`），在同一位置按缩放前的样式排版，再投影到目标尺寸。旋转、倾斜和透视不在这项支持范围内。
+
+若只想隐藏负责绘制的指针，在宿主页面的全局样式中使用：
+
+```css
+div-pointers::part(worker-pointers) { display: none; }
+```
+
+页面仍会绘制；真实鼠标的主题指针、封面和交互不受影响。
 
 ## 选项
 
@@ -363,6 +385,7 @@ core.on('state', (state) => console.log(state))
 
 ```js
 core.start()
+core.replay({ sound: true, volume: 0.1 })
 core.stop(true)   // true = 淡出回真实页面
 core.toggle()
 core.setPageEnabled(false) // 当前页面不跑，并停止播放

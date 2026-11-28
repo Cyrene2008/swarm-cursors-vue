@@ -658,12 +658,36 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
     let portKey = null;
     const html = document.documentElement;
     const body = document.body;
+    const unitScale = [1, 1];
+    const scaleCache = new Map([[html, unitScale]]);
+    function textScale(el) {
+      if (!el) return unitScale;
+      if (scaleCache.has(el)) return scaleCache.get(el);
+      const cs = css(el);
+      let scale = textScale(el.assignedSlot || el.parentElement || el.getRootNode().host);
+      if (scale && cs.display !== "contents" && (cs.display !== "inline" || REPLACED.has(el.localName) || FORMS.has(el.localName))) {
+        if ((cs.rotate && cs.rotate !== "none") || cs.perspective !== "none") scale = null;
+        if (scale && cs.transform !== "none") {
+          const m = new DOMMatrixReadOnly(cs.transform);
+          scale = m.is2D && m.a > 0 && m.d > 0 && Math.abs(m.b) < 1e-6 && Math.abs(m.c) < 1e-6
+            ? [scale[0] * m.a, scale[1] * m.d] : null;
+        }
+        if (scale && cs.scale && cs.scale !== "none") {
+          const [x, y = x, z = 1] = cs.scale.split(/\s+/).map(Number);
+          scale = x > 0 && y > 0 && z === 1 ? [scale[0] * x, scale[1] * y] : null;
+        }
+      }
+      scaleCache.set(el, scale);
+      return scale;
+    }
     // A text leaf normally clones its whole inline subtree. Descend through
-    // ancestors of marked elements instead, so even an inline marker is omitted.
-    const persistBranches = new Set();
-    if (env.route) {
-      for (const el of document.querySelectorAll("[" + PERSIST_ATTRIBUTE + "]"))
-        for (let p = el; p && !persistBranches.has(p); p = p.parentElement) persistBranches.add(p);
+    // marked branches to omit persistent UI and capture each live glyph separately.
+    const separateBranches = new Set();
+    const glyphAttribute = "data-swarm-glyph";
+    const glyphSelector = "[" + glyphAttribute + "]";
+    const selector = env.route ? glyphSelector + ",[" + PERSIST_ATTRIBUTE + "]" : glyphSelector;
+    for (const el of document.querySelectorAll(selector)) {
+      for (let p = el; p && !separateBranches.has(p); p = p.parentElement) separateBranches.add(p);
     }
 
     const conv = (r, layer) =>
@@ -695,7 +719,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
     }
 
     function allInline(el) {
-      if (persistBranches.has(el)) return false;
+      if (separateBranches.has(el)) return false;
       let v = inlineCache.get(el);
       if (v !== undefined) return v;
       v = !el.shadowRoot;
@@ -746,24 +770,33 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       return s + "margin:0;box-sizing:border-box;width:100%;height:100%;position:relative;";
     }
 
-    function textItem(base, root, tb, cs, layer, extra) {
+    function textItem(base, root, tb, cs, [scaleX, scaleY]) {
       const fs = parseFloat(cs.fontSize) || 16;
       const text = root.textContent.replace(/\s+/g, " ").trim();
+      // The overlay is outside the original transform tree. Lay the clone out at
+      // its original size inside the projected box, then project the whole clone.
+      if (scaleX !== 1 || scaleY !== 1) {
+        root.style.width = (100 / scaleX) + "%";
+        root.style.height = (100 / scaleY) + "%";
+        root.style.transformOrigin = "top left";
+        root.style.transform = `scale(${scaleX},${scaleY})`;
+      }
       return add({
         kind: "text",
         ...base,
         tb,
         full: root,
-        fs,
-        lh: lhPx(cs),
+        fs: fs * scaleY,
+        lh: lhPx(cs) * scaleY,
         align: cs.textAlign,
         text,
         sig: text,
-        ...extra,
       });
     }
 
     function emitLeaf(el, cs, r, ctx, key) {
+      const scale = textScale(el) || unitScale;
+      const [scaleX, scaleY] = scale;
       const root = document.createElement("div");
       setStyle(root, rootStyle(cs, false));
       const clone = inert().importNode(el, true);
@@ -774,13 +807,13 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       rg.selectNodeContents(el);
       const tr = rg.getBoundingClientRect();
       // table cells center their content vertically; reproduce the offset
-      if (cs.display === "table-cell" && tr.height) root.style.paddingTop = Math.max(0, tr.top - r.top) + "px";
+      if (cs.display === "table-cell" && tr.height) root.style.paddingTop = Math.max(0, tr.top - r.top) / scaleY + "px";
       // floats outside the leaf (figures, infoboxes) shape its line boxes: add invisible shims
       if (/^(block|list-item)$/.test(root.style.display)) {
-        const n = (p) => parseFloat(cs.getPropertyValue(p)) || 0;
-        const cl = r.left + n("border-left-width") + n("padding-left");
-        const ct = r.top + n("border-top-width") + n("padding-top");
-        const cr = r.right - n("border-right-width") - n("padding-right");
+        const n = (p, factor) => (parseFloat(cs.getPropertyValue(p)) || 0) * factor;
+        const cl = r.left + n("border-left-width", scaleX) + n("padding-left", scaleX);
+        const ct = r.top + n("border-top-width", scaleY) + n("padding-top", scaleY);
+        const cr = r.right - n("border-right-width", scaleX) - n("padding-right", scaleX);
         for (const f of floats) {
           if (f.b <= r.top + 1 || f.t >= r.bottom - 1 || f.r <= r.left + 1 || f.l >= r.right - 1) continue;
           if (f.el.contains(el)) continue;
@@ -788,7 +821,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
           const top = Math.max(0, f.t - ct);
           const w = f.side === "left" ? f.r - cl : cr - f.l;
           if (w <= 0) continue;
-          setStyle(shim, `float:${f.side};clear:${f.side};width:${w}px;height:${Math.max(0, f.b - Math.max(f.t, ct))}px;margin-top:${top}px;`);
+          setStyle(shim, `float:${f.side};clear:${f.side};width:${w / scaleX}px;height:${Math.max(0, f.b - Math.max(f.t, ct)) / scaleY}px;margin-top:${top / scaleY}px;`);
           root.insertBefore(shim, root.firstChild);
         }
       }
@@ -796,13 +829,14 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       const tb = tr.width > 0 && tr.height > 0 ? conv(tr, ctx.layer) : { ...box };
       tb.x = clamp(tb.x, box.x - 4, box.x + box.w);
       tb.y = clamp(tb.y, box.y - 4, box.y + box.h);
-      textItem(
+      const it = textItem(
         { ...box, layer: ctx.layer, key, op: ctx.op, clip: clipFor(r, ctx.clip, ctx.layer), parentBox: ctx.boxItem, blend: cs.mixBlendMode !== "normal" ? cs.mixBlendMode : ctx.blend || "" },
         root,
         tb,
         cs,
-        ctx.layer,
+        scale,
       );
+      if (el.hasAttribute(glyphAttribute) && /^[0-9:]$/.test(it.text)) it.glyph = el;
     }
 
     function emitRun(el, cs, run, ctx) {
@@ -814,7 +848,8 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       if (!intersect(ltrb(r), ctx.clip)) return;
       const root = document.createElement("div");
       setStyle(root, rootStyle(cs, true));
-      const single = r.height < lhPx(cs) * 1.6;
+      const scale = textScale(el) || unitScale;
+      const single = r.height < lhPx(cs) * scale[1] * 1.6;
       if (single) root.style.whiteSpace = "nowrap";
       for (const n of run) {
         if (n.nodeType === 3) root.appendChild(document.createTextNode(n.data));
@@ -828,7 +863,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         root,
         { ...box },
         cs,
-        ctx.layer,
+        scale,
       );
     }
 
@@ -1169,7 +1204,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         root,
         { ...b },
         cs,
-        ctx.layer,
+        textScale(el) || unitScale,
       );
     }
 
@@ -1207,8 +1242,9 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       if (cs.position === "absolute" && /rect\(0px,? 0px,? 0px,? 0px\)/.test(cs.clip)) return;
       if (/inset\(50%\)|circle\(0px/.test(cs.clipPath)) return;
       if (cs.float !== "none" && r.width > 1 && r.height > 1) {
-        const n = (p) => parseFloat(cs.getPropertyValue(p)) || 0;
-        floats.push({ el, side: cs.float, l: r.left - n("margin-left"), t: r.top - n("margin-top"), r: r.right + n("margin-right"), b: r.bottom + n("margin-bottom") });
+        const [scaleX, scaleY] = textScale(el) || unitScale;
+        const n = (p, factor) => (parseFloat(cs.getPropertyValue(p)) || 0) * factor;
+        floats.push({ el, side: cs.float, l: r.left - n("margin-left", scaleX), t: r.top - n("margin-top", scaleY), r: r.right + n("margin-right", scaleX), b: r.bottom + n("margin-bottom", scaleY) });
       }
       let layer = ctx.layer;
       let clip = ctx.clip;
@@ -1323,7 +1359,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         }
         let inl = false;
         const nt = n.localName;
-        if (persistBranches.has(n) || n.shadowRoot || nt === "slot") inl = false;
+        if (separateBranches.has(n) || n.shadowRoot || nt === "slot") inl = false;
         else if (nt === "br" || nt === "wbr") inl = true;
         else if (d === "inline") inl = allInline(n);
         else if (directText && d.startsWith("inline")) inl = true;
@@ -1385,6 +1421,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       for (const k of node.kids) {
         const n = k.end - k.start;
         if (n < 1 || n > 48) continue;
+        if (items.slice(k.start, k.end).some((it) => it.glyph)) continue;
         // long single paragraphs read better typed than duplicated
         if (n === 1 && items[k.start].kind === "text" && items[k.start].text.length > 40) continue;
         const sig = `${k.tag}|${k.cls}|${k.layer}|${kindsSig(k)}`;
@@ -1419,7 +1456,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
 
     const twinKey = new Map();
     for (const it of items) {
-      if (it.kind !== "text" || it.copyOf || !it.text) continue;
+      if (it.kind !== "text" || it.copyOf || it.glyph || !it.text) continue;
       const k = `${it.layer}|${Math.round(it.tb.x / 4)}|${Math.round(it.tb.y / 4)}|${it.text}`;
       const m = twinKey.get(k);
       if (m) it.twinOf = m;
@@ -1844,7 +1881,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
 <div class="intro"></div>
 <svg class="ov"></svg>
 <div class="badges"></div>
-<div class="cursors"></div>
+<div class="cursors" part="worker-pointers"></div>
 <div class="rulers"></div>
 <div class="hud">
   <button data-a="hidebar" class="hidebar" title="Hide the toolbar (${MODLABEL}H)">${CHEVRON_ICON}</button>
@@ -2029,6 +2066,10 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       } else if (it.kind === "text") {
         n.className = "it t";
         prepText(it);
+        if (it.glyph && it.units.length === 1 && it.units[0].t) {
+          n.setAttribute("data-swarm-glyph", "");
+          this.watchGlyph(it);
+        }
       } else if (it.kind === "line") {
         n.className = "it l";
         n.innerHTML = '<svg width="1" height="1"><path fill="none"/></svg>';
@@ -2036,6 +2077,28 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       if (it.op < 0.999) n.style.opacity = it.op;
       if (it.blend) n.style.mixBlendMode = it.blend;
       return n;
+    }
+
+    watchGlyph(it) {
+      if (!this.glyphObserver) {
+        this.glyphs = [];
+        this.glyphObserver = new MutationObserver(() => {
+          for (const glyph of this.glyphs) this.updateGlyph(glyph);
+        });
+      }
+      this.glyphs.push(it);
+      this.glyphObserver.observe(it.glyph, { childList: true, characterData: true, subtree: true });
+      this.updateGlyph(it);
+    }
+
+    updateGlyph(it) {
+      const value = it.glyph.textContent;
+      const unit = it.units[0];
+      if (value === unit.s || !/^[0-9:]$/.test(value)) return;
+      unit.s = it.seq = value;
+      // Updating the source never reveals an unbuilt glyph. Keep tracking it
+      // during the final fade too, when the animation loop has already stopped.
+      it._last = reveal(it, it.shown);
     }
 
     renderItem(it) {
@@ -3314,8 +3377,10 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
     '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.2s-8.4-5.3-8.4-11.2A4.7 4.7 0 0 1 12 7.1a4.7 4.7 0 0 1 8.4 2.9c0 5.9-8.4 11.2-8.4 11.2z"/></svg>';
 
   class Sound {
-    constructor() {
-      this.on = THEME.sound === false ? false : THEME.sound === true ? true : soundPref;
+    constructor(playback) {
+      this.playback = playback;
+      this.volume = playback?.volume ?? 1;
+      this.on = playback ? playback.sound : THEME.sound === false ? false : THEME.sound === true ? true : soundPref;
       this.ctx = null;
       this.bpm = 104;
       this.slots = new Map();
@@ -3336,7 +3401,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       }
       const ctx = this.ctx;
       const out = ctx.createGain();
-      out.gain.value = this.on ? 1 : 0;
+      out.gain.value = this.on ? this.volume : 0;
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -18;
       comp.knee.value = 14;
@@ -3393,11 +3458,12 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
     }
 
     setOn(on) {
-      this.on = soundPref = on;
+      this.on = on;
+      if (!this.playback) soundPref = on;
       if (!this.ctx) return;
       const t = this.ctx.currentTime;
       this.out.gain.cancelScheduledValues(t);
-      this.out.gain.setTargetAtTime(on ? 1 : 0, t, 0.05);
+      this.out.gain.setTargetAtTime(on ? this.volume : 0, t, 0.05);
       if (on) this.resume();
     }
 
@@ -3784,7 +3850,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       // picks up a one-off "active" class that no longer matches its
       // neighbors' signature) becomes a plain item with its own task on the
       // *new* side, and it should still find its own already-drawn self here.
-      if (old.twinOf) continue;
+      if (old.twinOf || old.glyph) continue;
       const k = itemSig(old);
       let q = pool.get(k);
       if (!q) pool.set(k, (q = []));
@@ -3807,7 +3873,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       return bestIx;
     };
     for (const it of model.items) {
-      if (it.copyOf || it.twinOf || !it.task || it.task.state !== "wait") continue;
+      if (it.copyOf || it.twinOf || it.glyph || !it.task || it.task.state !== "wait") continue;
       const q = pool.get(itemSig(it));
       if (!q || !q.length) continue;
       // The closest-positioned candidate, not just the first in the queue -
@@ -3962,7 +4028,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         if (opts.covered) this.view.host.style.setProperty("visibility", "hidden", "important");
       }
       this.engine = new Engine(this.view);
-      this.sfx = new Sound();
+      this.sfx = new Sound(opts?.playback);
       this.sfx.init();
       this.engine.sfx = this.sfx;
       this.engine.onStart = () => {
@@ -3996,7 +4062,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       const extra = quiet ? 0 : Math.max(0, Number(THEME.captureDelay) || 0);
       if (extra) await sleep(extra);
       if (this.dead) return;
-      if (!quiet) await this.scan();
+      if (!quiet && !opts?.playback) await this.scan();
       mark("scan");
       if (this.dead) return;
       try {
@@ -4621,6 +4687,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         this.sfx.close(reveal ? 1.4 : 0.25);
       }
       const removeHost = () => {
+        this.view.glyphObserver?.disconnect();
         this.view.host.remove();
         this.releasePersistentClip?.();
       };
