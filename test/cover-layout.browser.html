@@ -1,0 +1,146 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checking the route cover layout</title>
+<style>
+  :root { --rail: 180px }
+  body { margin: 0; background: #fef7fb; font: 16px system-ui }
+  nav { position: fixed; inset: 0 auto 0 0; width: var(--rail); background: #bde; z-index: 2 }
+  main { position: fixed; inset: 70px 26px 10px var(--rail); overflow: auto }
+  @media (max-width: 768px) {
+    nav { inset: 0 0 auto; width: auto; height: 56px }
+    main { inset: 56px 0 0 }
+  }
+</style>
+<nav data-swarm-persist>Dock sentinel</nav>
+<main><h1>First destination</h1></main>
+<script type="module">
+  // Serve this repository over HTTP. Open this test at a desktop width and
+  // again in a portrait viewport: the example site opts in on desktop only.
+  import { createSwarmCursors } from "../src/core.js";
+  const rail = document.querySelector("nav"), main = document.querySelector("main");
+  const narrow = matchMedia("(max-width: 768px)");
+  const mark = () => main.toggleAttribute("data-swarm-pageview", !narrow.matches);
+  mark();
+  narrow.addEventListener("change", mark);
+  const frame = () => new Promise(requestAnimationFrame);
+  const check = (ok, msg) => { if (!ok) throw Error(msg); };
+  async function until(fn, message) {
+    const deadline = performance.now() + 20000;
+    let result;
+    while (!(result = fn())) {
+      check(performance.now() < deadline, message);
+      await frame();
+    }
+    return result;
+  }
+  const rect = el => el.getBoundingClientRect();
+  const viewport = () => ({ left: 0, top: 0, right: document.documentElement.clientWidth, bottom: innerHeight });
+  const mid = (a, b) => (a + b) / 2;
+  const near = (a, b) => Math.abs(a - b) < 1;
+  const phases = [];
+  const cover = () => document.querySelector("swarm-cover");
+  const active = () => window.__divPointers?.app;
+  function verifyLayout(label, source) {
+    const host = cover(), root = host.shadowRoot, viewportRect = viewport();
+    const box = source ? rect(source) : viewportRect;
+    const l = Math.max(0, box.left), r = Math.min(viewportRect.right, box.right);
+    const t = Math.max(0, box.top), b = Math.min(viewportRect.bottom, box.bottom);
+    const x = mid(l, r), y = mid(t, b);
+    const logoEl = root.querySelector(".logo");
+    // Compare the resting center instead of the decorative 5px logo bob.
+    for (const anim of logoEl.getAnimations()) { anim.pause(); anim.currentTime = 0; }
+    const logo = rect(logoEl), line = rect(root.querySelector(".line")), glow = rect(root.querySelector(".glow"));
+    const full = rect(host);
+    check(getComputedStyle(host).opacity === "1" && near(full.width, viewportRect.right) &&
+      near(full.height, viewportRect.bottom), label + ": cover no longer masks the whole viewport");
+    check(near(mid(logo.left, logo.right), x) && near(mid(logo.top, logo.bottom), y), label + ": wrong logo center");
+    check(near(mid(line.left, line.right), x) && near(line.top, y + 48), label + ": line did not move with logo");
+    check(near(glow.left, l) && near(glow.right, r) && near(glow.top, t) && near(glow.bottom, b),
+      label + ": glow did not use the same visible area");
+    phases.push([label, x, y]);
+  }
+  async function settled(label, source) {
+    await frame(); await frame();
+    verifyLayout(label, source);
+  }
+  // Exercise core's initial isReady and subsequent beforeEach/afterEach paths
+  // with actual URL, DOM, capture and drawing. Hold the guard while resizing.
+  let before, after;
+  const firstRecord = { path: "/first" }, nextRecord = { path: "/next" };
+  const locationFor = record => ({ path: record.path, fullPath: record.path, matched: [record], meta: {} });
+  const currentRoute = { value: locationFor(firstRecord) };
+  history.replaceState({}, "", "#first");
+  const router = { currentRoute, isReady: () => Promise.resolve(),
+    beforeEach(fn) { before = fn; }, afterEach(fn) { after = fn; } };
+  const core = createSwarmCursors({ router, auto: true, autoOnRoute: true, autoDelay: 150, routeDelay: 100,
+    button: false, companion: false, autoReveal: false });
+  try {
+    await frame();
+    verifyLayout("first viewport", null);
+    // Nuxt's router is already ready when plugins install. app:created then
+    // force-replaces that same location with a fresh normalized route object.
+    const bootstrapFrom = currentRoute.value, bootstrapTo = locationFor(firstRecord);
+    before(bootstrapTo, bootstrapFrom);
+    verifyLayout("startup same-URL guard", null);
+    history.replaceState({}, "", "#first");
+    currentRoute.value = bootstrapTo;
+    after(bootstrapTo, bootstrapFrom);
+    verifyLayout("startup same-URL commit", null);
+    const initial = await until(() => active()?.model && active(), "Initial model was not captured");
+    const drawnRail = initial.model.items.find(i => i.text === "Dock sentinel");
+    check(initial.env.route === false && drawnRail?.task, "First visit did not put the dock in the draw queue");
+    await until(() => drawnRail.done && drawnRail.vis, "Dock never finished drawing on the first visit");
+    core.stop(true);
+    await until(() => !document.querySelector("div-pointers"), "Initial drawing surface did not leave");
+
+    const from = currentRoute.value, to = locationFor(nextRecord);
+    before(to, from);
+    verifyLayout("route guard", narrow.matches ? null : main);
+    if (!narrow.matches) {
+      document.documentElement.style.setProperty("--rail", "48px");
+      await settled("collapsed dock", main);
+      main.style.inset = "-45px -90px 80px 64px";
+      await settled("partly offscreen PageView", main);
+      main.hidden = true;
+      await settled("hidden PageView", null);
+      main.hidden = false;
+      main.removeAttribute("data-swarm-pageview");
+      await settled("unmarked PageView", null);
+      mark(); main.remove();
+      await settled("detached PageView", null);
+      document.body.append(main);
+      await settled("reattached PageView", main);
+    }
+    history.pushState({}, "", "#next");
+    currentRoute.value = to;
+    main.querySelector("h1").textContent = "Next destination";
+    after(to, from);
+    verifyLayout("committed route", narrow.matches ? null : main);
+    const destination = await until(() => active()?.engine?.started && active(), "Destination did not start drawing");
+    check(destination.env.route && destination.model.items.some(i => i.text === "Next destination"), "Wrong route model");
+    check(!destination.model.items.some(i => i.text === "Dock sentinel"), "Dock was captured on a route change");
+    const host = destination.view.host;
+    host.style.setProperty("pointer-events", "auto", "important");
+    try {
+      check(rail.contains(document.elementFromPoint(12, 12)), "Drawing surface covers the live Dock");
+    } finally { host.style.setProperty("pointer-events", "none", "important"); }
+    const backToStart = locationFor(firstRecord);
+    before(backToStart, to);
+    verifyLayout("return to first URL", narrow.matches ? null : main);
+    history.pushState({}, "", "#first");
+    currentRoute.value = backToStart;
+    main.querySelector("h1").textContent = "First destination";
+    after(backToStart, to);
+    const revisit = await until(() => active()?.engine?.started && active() !== destination && active(), "Return route did not start");
+    check(revisit.env.route && revisit.model.items.some(i => i.text === "First destination") &&
+      !revisit.model.items.some(i => i.text === "Dock sentinel"), "Revisiting the first URL incorrectly repeated a cold rebuild");
+    document.title = "PASS";
+  } catch (err) {
+    document.title = "FAIL: " + err.message;
+  } finally {
+    narrow.removeEventListener("change", mark);
+    core.destroy();
+    document.body.append(document.createTextNode(document.title + " " + JSON.stringify(phases)));
+  }
+</script>

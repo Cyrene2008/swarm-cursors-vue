@@ -1,4 +1,4 @@
-import { bindPersistentClip, PERSIST_ATTRIBUTE } from "./persist.js";
+import { bindRouteLayout, PERSIST_ATTRIBUTE } from "./persist.js";
 
 /*
  * divPointers — npm / Vue build
@@ -3949,7 +3949,7 @@ import { bindPersistentClip, PERSIST_ATTRIBUTE } from "./persist.js";
       const shotP = this.loadShot();
       this.view = new View(this.env);
       if (this.env.route) {
-        this.releasePersistentClip = bindPersistentClip(this.view.host);
+        this.releasePersistentClip = bindRouteLayout(this.view.host);
         // The cover owns the first frames. Never fade through the real page
         // while handing off to the new model, including when cover is disabled.
         // A site can paint its body with a translucent gradient; give it the

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.1
+
+- Mark the main content area with `data-swarm-pageview` to center the cover
+  logo, line and glow within its visible bounds during in-app navigation.
+  Without a visible marker, the cover stays centered in the viewport. Layouts
+  can omit the marker on mobile to keep their existing alignment.
+- A Nuxt startup replacement of the same URL no longer restarts the initial
+  build. Direct visits and reloads center the logo in the viewport and draw
+  the Dock with the first page.
+
 ## 1.3.0
 
 - On Vue Router navigation, keep the favicon cover until the new page starts

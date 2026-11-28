@@ -704,6 +704,19 @@ export function createSwarmCursors(options) {
     routerAttached = true;
     const epoch = routerEpoch;
     let initialized = false;
+    let firstLocation = null;
+    // Nuxt can force-replace the very same location after router.isReady().
+    // That confirmation belongs to the first build, including its Dock.
+    const matchesFirst = (r) =>
+      typeof firstLocation?.fullPath === "string" && r?.fullPath === firstLocation.fullPath &&
+      (!firstLocation.matched || !r.matched || (r.matched.length === firstLocation.matched.length &&
+        r.matched.every((record, i) => record === firstLocation.matched[i])));
+    const reconfirmsFirst = (to, from) => matchesFirst(to) && matchesFirst(from);
+    const applyFirst = (route) => {
+      initialized = true;
+      firstLocation = route;
+      applyRoute(route, true);
+    };
     const canceled = (to) => {
       if (to !== pendingRoute) return;
       pendingRoute = null;
@@ -711,8 +724,8 @@ export function createSwarmCursors(options) {
     };
 
     if (typeof router.beforeEach === "function") {
-      routerBeforeOff = router.beforeEach(function (to) {
-        if (destroyed) return;
+      routerBeforeOff = router.beforeEach(function (to, from) {
+        if (destroyed || reconfirmsFirst(to, from)) return;
         pendingRoute = to;
         if (!opts.autoOnRoute || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
         const page = routePageOptions(to);
@@ -724,10 +737,18 @@ export function createSwarmCursors(options) {
     routerOff = router.afterEach(function (to, from, failure) {
       if (destroyed || epoch !== routerEpoch) return;
       if (failure) { canceled(to); return; }
+      if (reconfirmsFirst(to, from)) {
+        firstLocation = null;
+        // A same-location replacement may also supersede a pending guard.
+        if (pendingRoute) { pendingRoute = null; restoreCover(); }
+        return;
+      }
       pendingRoute = null;
-      const first = !initialized;
-      initialized = true;
-      applyRoute(to, first);
+      if (!initialized) applyFirst(to);
+      else {
+        firstLocation = null;
+        applyRoute(to, false);
+      }
     });
     if (typeof router.onError === "function") routerErrorOff = router.onError((err, to) => canceled(to));
 
@@ -735,13 +756,11 @@ export function createSwarmCursors(options) {
       router.isReady()
         .then(function () {
           if (destroyed || epoch !== routerEpoch || initialized) return;
-          initialized = true;
-          applyRoute(router.currentRoute && router.currentRoute.value, true);
+          applyFirst(router.currentRoute && router.currentRoute.value);
         })
         .catch(function () { if (epoch === routerEpoch && !initialized) hideCover(true); });
     } else {
-      initialized = true;
-      applyRoute(router.currentRoute && router.currentRoute.value, true);
+      applyFirst(router.currentRoute && router.currentRoute.value);
     }
 
     return detachRouter;

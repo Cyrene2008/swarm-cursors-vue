@@ -52,10 +52,10 @@ npm run build
 npm pack
 ```
 
-会得到 `swarm-cursors-vue-1.3.0.tgz`，别人可以：
+会得到 `swarm-cursors-vue-1.3.1.tgz`，别人可以：
 
 ```bash
-npm install ./swarm-cursors-vue-1.3.0.tgz
+npm install ./swarm-cursors-vue-1.3.1.tgz
 ```
 
 如果发布到 npm，把 `package.json` 里的 `name`、`version` 改成自己的，然后 `npm publish`。
@@ -129,7 +129,9 @@ app.use(SwarmCursors, {
 })
 ```
 
-如果播放已经在进行，引擎自己会处理 SPA 路由变化；`autoOnRoute` 只负责“当前没在播放时，切页后重新来一遍”。
+前一页仍在绘制时，确认新路由会取消旧的重建，并按目标页的配置重新开始。
+
+有侧栏的布局可以从 1.3.1 起给正文容器加 `data-swarm-pageview`，如 `<main data-swarm-pageview><RouterView /></main>`。站内切页时，封面的 Logo、短线和光晕会对准正文区域（PageView）可见部分的中心。首次进站或刷新仍使用视口中心，并在重建时绘制 Dock；没有可见标记时也使用视口中心。手机布局想保留原样，可用 `:data-swarm-pageview="isMobile ? undefined : ''"` 只在桌面添加标记。与它配套的 `data-swarm-persist` 标在 Dock 上，用来让真实导航在切页时保持可见、可点击。
 
 ### 按页面配置：某个页面不跑
 

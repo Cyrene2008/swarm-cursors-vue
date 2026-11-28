@@ -2,7 +2,7 @@
 // It hides the raw new page so the visitor never sees the finished page get
 // erased; the engine captures the page behind it.
 
-import { bindPersistentClip } from "./persist.js";
+import { bindRouteLayout } from "./persist.js";
 
 const CSS = [
   ":host {",
@@ -16,6 +16,7 @@ const CSS = [
   "  transition: none;",
   "  background: var(--bg, #fef7fb);",
   "}",
+  ".artwork { position: absolute; inset: 0; }",
   ".glow {",
   "  position: absolute;",
   "  inset: 0;",
@@ -104,9 +105,10 @@ export function createCover(options) {
   }
   const line = document.createElement("div");
   line.className = "line";
-  root.appendChild(glow);
-  root.appendChild(logo);
-  root.appendChild(line);
+  const artwork = document.createElement("div");
+  artwork.className = "artwork";
+  artwork.append(glow, logo, line);
+  root.appendChild(artwork);
 
   let hideTimer = null;
   let destroyed = false;
@@ -127,7 +129,7 @@ export function createCover(options) {
     // Both overlays live at the document root. A new navigation must also
     // cover a previous rebuild that is still running or fading away.
     if (host !== document.documentElement.lastElementChild) document.documentElement.appendChild(host);
-    if (route && !releaseClip) releaseClip = bindPersistentClip(host);
+    if (route && !releaseClip) releaseClip = bindRouteLayout(host, artwork);
     if (!route && releaseClip) { releaseClip(); releaseClip = null; }
     host.style.transition = "none";
     host.style.display = "block";

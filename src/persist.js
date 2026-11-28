@@ -1,5 +1,7 @@
 export const PERSIST_ATTRIBUTE = "data-swarm-persist";
 const selector = "[" + PERSIST_ATTRIBUTE + "]";
+const pageViewAttribute = "data-swarm-pageview";
+const pageViewSelector = "[" + pageViewAttribute + "]";
 
 // Subtract the union of the marked rectangles. Simply cutting an even/odd
 // hole for each element would paint their intersection back in.
@@ -56,12 +58,27 @@ function visibleRects(el, win) {
   }));
 }
 
-// Both hosts cover the viewport. Read geometry before the first paint, then
-// track layout, scrolling and animated transforms for the life of this veil.
-export function bindPersistentClip(host) {
+// Place the cover artwork inside the visible part of the marked page view.
+// The opaque host stays full-size so the rest of the destination cannot flash.
+function artworkInsets(views, win, width, height) {
+  for (const el of views) {
+    for (const rect of visibleRects(el, win)) {
+      const left = Math.max(0, rect.left), top = Math.max(0, rect.top);
+      const right = Math.min(width, rect.right), bottom = Math.min(height, rect.bottom);
+      if (right > left && bottom > top) return `${top}px ${width - right}px ${height - bottom}px ${left}px`;
+    }
+  }
+  return "0px";
+}
+
+// Measure before first paint, then follow layout (including Dock transitions)
+// while the route cover or drawing surface is visible.
+export function bindRouteLayout(host, artwork = null) {
   const doc = host.ownerDocument, win = doc.defaultView;
   let elements = [...doc.querySelectorAll(selector)];
-  let frame, previous;
+  let views = artwork ? [...doc.querySelectorAll(pageViewSelector)] : [];
+  const watched = artwork ? selector + "," + pageViewSelector : selector;
+  let frame, previous, previousInsets;
   function update() {
     const w = doc.documentElement.clientWidth, h = win.innerHeight;
     const value = overlayClip(w, h, elements.flatMap((el) => visibleRects(el, win)));
@@ -69,22 +86,34 @@ export function bindPersistentClip(host) {
       host.style.setProperty("clip-path", value, "important");
       previous = value;
     }
-    frame = elements.length ? win.requestAnimationFrame(update) : null;
+    if (artwork) {
+      const insets = artworkInsets(views, win, w, h);
+      if (insets !== previousInsets) {
+        artwork.style.inset = insets;
+        previousInsets = insets;
+      }
+    }
+    frame = elements.length || views.length ? win.requestAnimationFrame(update) : null;
   }
   const observer = new win.MutationObserver((records) => {
     // Edits inside the engine shadow tree are never observed here.
     if (!records.some((m) => m.type === "attributes" || [...m.addedNodes, ...m.removedNodes].some(
-      (n) => n.nodeType === 1 && (n.matches(selector) || n.querySelector(selector))
+      (n) => n.nodeType === 1 && (n.matches(watched) || n.querySelector(watched))
     ))) return;
     elements = [...doc.querySelectorAll(selector)];
+    if (artwork) views = [...doc.querySelectorAll(pageViewSelector)];
     win.cancelAnimationFrame(frame);
     update();
   });
-  observer.observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: [PERSIST_ATTRIBUTE] });
+  observer.observe(doc.documentElement, {
+    subtree: true, childList: true, attributes: true,
+    attributeFilter: artwork ? [PERSIST_ATTRIBUTE, pageViewAttribute] : [PERSIST_ATTRIBUTE],
+  });
   update();
   return () => {
     win.cancelAnimationFrame(frame);
     observer.disconnect();
     host.style.removeProperty("clip-path");
+    if (artwork) artwork.style.removeProperty("inset");
   };
 }
