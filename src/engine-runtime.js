@@ -4029,10 +4029,9 @@
       mark("capture");
       if (this.dead) return;
       this.view.mount(model);
-      // Only a quiet, auto-triggered restart carries the previous build
-      // forward - a deliberate Replay (or the first build) still gets the
-      // full show, every item freshly drawn.
-      if (quiet && opts && opts.prevModel) carryOverUnchanged(model, opts.prevModel);
+      // Route changes pass the previous model so unchanged layout (the dock,
+      // nav, footer) carries over; new content is still drawn normally.
+      if (opts && opts.prevModel) carryOverUnchanged(model, opts.prevModel);
       this.engine.setModel(model);
       this.model = model;
       mark("mount");

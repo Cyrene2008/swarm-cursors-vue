@@ -247,6 +247,7 @@ export function createSwarmCursors(options) {
   let companion = null;
   let cover = null;
   let coverTimer = null;
+  let coverShownAt = 0;
   let poll = null;
   let showTimer = null;
   let autoTimer = null;
@@ -358,10 +359,11 @@ export function createSwarmCursors(options) {
     ensureCover();
     if (!cover) return;
     cover.show();
+    coverShownAt = performance.now();
     clearTimeout(coverTimer);
     // Safety net: a canceled navigation or a failed engine load should never
     // leave the page behind a veil.
-    coverTimer = setTimeout(hideCover, 8000);
+    coverTimer = setTimeout(hideCover, 12000);
   }
 
   function hideCover() {
@@ -411,7 +413,6 @@ export function createSwarmCursors(options) {
   function finish() {
     const wasActive = state.running || state.loading;
     stopPoll();
-    hideCover();
     setState({ running: false, loading: false });
     if (!wasActive) return;
     clearTimeout(showTimer);
@@ -439,6 +440,13 @@ export function createSwarmCursors(options) {
       const app = window.__divPointers && window.__divPointers.app;
       if (app && !app.dead) {
         if (app.model) lastModel = app.model;
+        if (
+          app.engine &&
+          app.engine.started &&
+          (!coverShownAt || app.t0 >= coverShownAt - 10)
+        ) {
+          hideCover();
+        }
         if (!state.running) setState({ running: true });
         if (!app.complete && revealScheduled) {
           revealScheduled = false;
@@ -473,10 +481,7 @@ export function createSwarmCursors(options) {
     clearTimeout(revealTimer);
     revealScheduled = false;
     applyTheme();
-    if (cover) {
-      clearTimeout(coverTimer);
-      coverTimer = setTimeout(hideCover, 600);
-    }
+    if (cover) clearTimeout(coverTimer);
     if (companion) companion.hide();
     ensurePill();
     if (pill) {
@@ -523,7 +528,6 @@ export function createSwarmCursors(options) {
     clearTimeout(autoTimer);
     clearTimeout(revealTimer);
     revealScheduled = false;
-    hideCover();
     if (engine && engine.isLoaded()) engine.stop(reveal !== false);
     if (!state.running) finish();
   }
@@ -654,14 +658,8 @@ export function createSwarmCursors(options) {
     if (pill) pill.hide();
     if (companion) companion.hide();
     showCover();
-    if (state.running) {
-      // The engine is already on screen and handles the route restart itself;
-      // the cover is only a transition layer below it.
-      clearTimeout(coverTimer);
-      coverTimer = setTimeout(hideCover, 800);
-    }
     const routeOpts =
-      !first && lastModel ? { quiet: true, prevModel: lastModel } : undefined;
+      !first && lastModel ? { prevModel: lastModel } : undefined;
     armAuto(first ? opts.autoDelay : opts.routeDelay, routeOpts);
   }
 
@@ -796,3 +794,4 @@ export function createSwarmCursors(options) {
     destroy,
   };
 }
+
