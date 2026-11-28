@@ -66,7 +66,7 @@ bun run build
 bun test
 ```
 
-`dist/` 会同时生成 ESM、CJS、类型文件和懒加载引擎 chunk。CI 配置在 `.github/workflows/build.yml`。
+`dist/` 会同时生成 ESM、CJS、类型文件和懒加载引擎 chunk。
 
 ---
 
@@ -445,7 +445,6 @@ swarm-cursors-vue/
 │  └─ engine-runtime.js # divPointers 引擎（去掉自动启动，补 CSP / 主题 / 圆角媒体）
 ├─ types/index.d.ts
 ├─ test/smoke.mjs
-├─ .github/workflows/build.yml
 ├─ build.mjs
 ├─ CHANGELOG.md
 ├─ NOTICE.md
@@ -457,4 +456,5 @@ swarm-cursors-vue/
 ## License
 
 MIT。原始 divPointers 引擎 © 2026 Nitin Thakur；Vue 封装、主题、遮罩、陪伴光标与 CSP / 懒加载改造 © 2026 Cyrene2008。完整文本见 `LICENSE`，原项目署名见 `NOTICE.md`。
+
 
