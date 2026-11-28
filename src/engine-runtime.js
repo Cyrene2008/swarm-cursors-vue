@@ -4091,7 +4091,8 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
     // new content" as fast as a real capture allows.
     async run(opts) {
       const quiet = !!(opts && opts.quiet);
-      this.viewportOnly = !!opts?.viewportOnly;
+      this.drawScope = opts?.drawScope;
+      this.viewportOnly = this.drawScope ? this.drawScope === "viewport" : !!opts?.viewportOnly;
       this.env = detectEnv();
       this.env.route = !!(opts && opts.route);
       this.routerManaged = !!opts?.routerManaged;
@@ -4145,7 +4146,9 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       const extra = quiet ? 0 : Math.max(0, Number(THEME.captureDelay) || 0);
       if (extra) await sleep(extra);
       if (this.dead) return;
-      if (!quiet && !opts?.playback && !this.viewportOnly) await this.scan();
+      // An explicit scope captures in place. In scroll mode, the native scroll
+      // position advances the existing task frontier; a pre-scan would move it.
+      if (!quiet && !opts?.playback && !this.viewportOnly && !this.drawScope) await this.scan();
       mark("scan");
       if (this.dead) return;
       try {
@@ -4263,7 +4266,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       // (a sidebar, an inner panel) are free to scroll natively too.
       on(document, "scroll", (event) => {
         const primary = event.target === this.env.scroller || (this.env.isRoot && event.target === document);
-        if (this.model && this.viewportOnly && ((this.complete && primary) ||
+        if (this.model && (this.viewportOnly || this.drawScope) && ((this.complete && primary) ||
             (!primary && event.target?.closest?.("[data-swarm-live-region]")))) {
           this.handoff();
           return;
@@ -4271,8 +4274,13 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         if (!this.view.frozen) this.view.syncWorld();
       }, { passive: true, capture: true });
       on(window, "resize", () => {
-        if (this.model && this.viewportOnly) this.handoff();
-        else this.view.measure();
+        const width = this.view.W, portWidth = this.view.g.vw;
+        this.view.measure();
+        // Mobile browser chrome changes the height as the visitor scrolls.
+        // Re-measure that scrollport and keep its progress. A width change
+        // can wrap captured text, so hand that new layout to the real page.
+        if (this.model && (this.viewportOnly || (this.drawScope === "scroll" &&
+            (width !== this.view.W || Math.abs(portWidth - this.view.g.vw) > 1)))) this.handoff();
       });
       on(window, "wheel", () => {
         if (this.engine.ready) this.engine.start();
@@ -4911,6 +4919,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
     if (app) {
       const a = app;
       if (a.routerManaged) opts = { ...opts, routerManaged: true };
+      if (quiet && a.drawScope) opts = { ...opts, drawScope: a.drawScope };
       // Hand the outgoing build's model to the new one so it can carry
       // forward whatever didn't actually change (see carryOverUnchanged) -
       // only worth doing for a quiet, auto-triggered restart; a deliberate

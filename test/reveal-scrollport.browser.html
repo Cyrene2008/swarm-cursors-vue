@@ -147,6 +147,7 @@
     const fixture = setup(options);
     const core = createSwarmCursors({
       auto: false, autoOnRoute: !!options.autoReveal, once: false, routeDelay: 0,
+      drawScope: options.drawScope,
       button: false, companion: false, sound: false, hud: false,
       captureDelay: 0, autoRevealDelay: 200, autoReveal: !!options.autoReveal,
     });
@@ -167,9 +168,9 @@
     return until(() => active()?.model && active(), "No drawing was captured");
   }
 
-  function captureRoute(core) {
+  function captureRoute(core, pageOptions) {
     const from = { fullPath: "/before", meta: { swarmCursors: false } };
-    const to = { fullPath: "/roster", meta: {} };
+    const to = { fullPath: "/roster", meta: { swarmCursors: pageOptions } };
     let after;
     core.attachRouter({ currentRoute: { value: from }, afterEach(handler) { after = handler; } });
     after(to, from);
@@ -177,9 +178,10 @@
   }
 
   const failures = [];
-  await phase("scaled scrollport", {}, async ({ panel, row }, core) => {
+  await phase("scaled scrollport", { drawScope: "viewport" }, async ({ panel, row }, core) => {
     panel.scrollTop = 50;
     const app = await capture(core);
+    check(!app.viewportOnly && !app.drawScope, "Explicit replay unexpectedly inherited the page's drawing scope");
     check(app.env.scroller === panel, "Did not capture the inner scroll panel");
     const items = await painted(app);
     const measurements = [];
@@ -223,6 +225,57 @@
     check(text.done && text.vis, "Reveal completed before the visible row was drawn");
     await until(() => !app.view.host.isConnected, "The automatic reveal left the overlay mounted", 3000);
     check(!jumped && panel.scrollTop === scrollTop && row.isConnected, "Reveal changed the native scroll position");
+  });
+
+  await phase("scroll to draw a long page", { scaled: false, autoReveal: true, drawScope: "scroll" }, async ({ panel }, core) => {
+    const height = panel.clientHeight;
+    const labels = ["First screen", "Second screen", "Skipped screen", "Last screen"];
+    const rows = document.createElement("div");
+    rows.style.cssText = "position:relative;height:" + (height * labels.length) + "px";
+    for (const [i, label] of labels.entries()) {
+      const row = document.createElement("div");
+      row.className = "row";
+      row.style.top = (height * i + 42) + "px";
+      row.textContent = label;
+      rows.append(row);
+    }
+    panel.replaceChildren(rows);
+    const positions = [];
+    panel.addEventListener("scroll", () => positions.push(panel.scrollTop));
+    await core.start();
+    const app = await until(() => active()?.model && active(), "No initial scroll-mode drawing");
+    const markers = labels.map(label => app.model.items.find(i => i.kind === "text" && i.text === label));
+    check(markers.every(Boolean), "Did not capture all four screens");
+    await until(() => markers[0].done && !app.engine.backlog(), "First screen did not settle");
+    await new Promise(resolve => setTimeout(resolve, 700)); // longer than revealDelay + the core's poll interval
+    check(positions.length === 0 && panel.scrollTop === 0, "Capture scrolled the live page");
+    check(app.view.host.isConnected && !app.complete && markers.slice(1).every(i => !i.vis),
+      "An untouched long page completed early or painted below the first screen");
+    const sh = panel.offsetHeight;
+    panel.style.height = (sh - 32) + "px";
+    dispatchEvent(new Event("resize"));
+    check(active() === app && Math.abs(app.view.g.vh - panel.clientHeight) < 1, "Height-only resize ended drawing or left a stale scrollport");
+    panel.style.removeProperty("height");
+    dispatchEvent(new Event("resize"));
+    panel.scrollTop = height;
+    await until(() => markers[1].done && !app.engine.backlog(), "Native scroll did not unlock the second screen");
+    check(markers[0].done && !markers[2].vis && !markers[3].vis && !app.complete, "Drawing passed the new scroll position");
+    panel.scrollTop = panel.scrollHeight;
+    await until(() => app.complete, "A jump to the bottom left skipped work behind");
+    check(markers.every(i => i.done) && app.engine.doneCount === app.engine.tasks.length, "Not all captured rows were drawn");
+    await until(() => !app.view.host.isConnected, "The full drawing never revealed");
+    check(Math.abs(panel.scrollTop - (panel.scrollHeight - height)) < 1, "Reveal reset the final native scroll position");
+  });
+
+  await phase("short route in scroll mode", { scaled: false, autoReveal: true, drawScope: "viewport" }, async ({ panel }, core) => {
+    panel.innerHTML = "<p>Everything fits in this scrollport</p>";
+    check(panel.scrollHeight === panel.clientHeight, "Fixture must fit without scrolling");
+    const app = await captureRoute(core, { drawScope: "scroll" });
+    check(!app.viewportOnly, "Per-route drawScope did not take precedence");
+    await until(() => app.complete, "Short route waited for a scroll the visitor cannot make");
+    const label = app.model.items.find(i => i.kind === "text" && i.text === panel.textContent);
+    check(label?.done, "Short route revealed before its contents were drawn");
+    await until(() => !app.view.host.isConnected, "Short route did not reveal automatically");
   });
 
   await phase("mixed heading line height", {}, async ({ panel }, core) => {

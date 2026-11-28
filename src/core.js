@@ -53,6 +53,10 @@ function defaults() {
   };
 }
 
+function drawScope(value) {
+  return value === "viewport" || value === "scroll" ? value : undefined;
+}
+
 function resolveOptions(options) {
   const d = defaults();
   const o = options || {};
@@ -82,6 +86,7 @@ function resolveOptions(options) {
     companion: o.companion !== false,
     companionMode: o.companionMode === "replace" ? "replace" : "follow",
     hideWorkerPointers: o.hideWorkerPointers === true,
+    drawScope: drawScope(o.drawScope),
     autoReveal: o.autoReveal !== false,
     autoRevealDelay: Math.max(
       0,
@@ -244,6 +249,7 @@ export function createSwarmCursors(options) {
     hud: opts.hud,
     sound: opts.sound,
     companion: opts.companion,
+    drawScope: opts.drawScope,
     autoReveal: opts.autoReveal,
     captureDelay: opts.captureDelay,
   };
@@ -548,6 +554,7 @@ export function createSwarmCursors(options) {
           hideWorkerPointers: opts.hideWorkerPointers,
           routerManaged: routerAttached || !!options?.playback,
           viewportOnly: pageOpts.autoReveal && !pageOpts.hud && !options?.playback,
+          drawScope: options?.playback ? undefined : pageOpts.drawScope,
           playback: options?.playback,
           onDrawing() {
             if (destroyed || id !== runId) return;
@@ -649,6 +656,7 @@ export function createSwarmCursors(options) {
         hud: v.hud,
         sound: v.sound,
         companion: v.companion,
+        drawScope: v.drawScope,
         autoReveal: v.autoReveal,
         captureDelay: v.captureDelay,
       };
@@ -693,6 +701,7 @@ export function createSwarmCursors(options) {
       hud,
       sound: next.sound !== undefined ? !!next.sound : opts.sound,
       companion: next.companion !== undefined ? next.companion !== false : opts.companion,
+      drawScope: drawScope(next.drawScope) ?? opts.drawScope,
       autoReveal:
         next.autoReveal !== undefined
           ? next.autoReveal !== false
