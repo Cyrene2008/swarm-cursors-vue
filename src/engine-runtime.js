@@ -334,6 +334,21 @@
     return s;
   }
 
+  // Gradient text uses `-webkit-text-fill-color: transparent` + a clipped
+  // background. The rebuild can't reproduce the clipped gradient, so fall
+  // back to the theme accent instead of drawing invisible text.
+  const TRANSPARENT_FILL = /^(transparent|rgba?\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\))$/i;
+  function textFillFallback(cs, css) {
+    const fill = (cs.getPropertyValue("-webkit-text-fill-color") || "").trim();
+    const color = (cs.getPropertyValue("color") || "").trim();
+    if (TRANSPARENT_FILL.test(fill) || TRANSPARENT_FILL.test(color)) {
+      const accent = THEME.accent || "#ff6ad9";
+      css += `-webkit-text-fill-color:${accent};`;
+      if (TRANSPARENT_FILL.test(color)) css += `color:${accent};`;
+    }
+    return css;
+  }
+
   // Apply a style string through the CSSOM instead of a style attribute.
   // CSPs that set `style-src` can block setAttribute("style", ...), while
   // CSSOM writes are allowed, so the rebuild keeps working on protected sites.
@@ -694,7 +709,7 @@
     }
 
     function rootStyle(cs, isRun) {
-      let s = styleString(cs, TEXT_PROPS);
+      let s = textFillFallback(cs, styleString(cs, TEXT_PROPS));
       if (isRun) return s + "display:block;padding:0;margin:0;box-sizing:border-box;width:100%;height:100%;position:relative;";
       const pad = (side) =>
         (parseFloat(cs.getPropertyValue(`padding-${side}`)) || 0) + (parseFloat(cs.getPropertyValue(`border-${side}-width`)) || 0);
@@ -1656,8 +1671,10 @@
 .intro{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.92);opacity:0;transition:opacity .35s ease,transform .45s cubic-bezier(.2,.8,.2,1);pointer-events:none}
 .intro.on{opacity:1;transform:translate(-50%,-50%)}
 .intro.gone{opacity:0;transform:translate(-50%,-50%) scale(.9)}
-.intro img{display:block;width:60px;height:60px;object-fit:contain;filter:grayscale(1);opacity:.42;border-radius:14px}
+.intro img{display:block;width:60px;height:60px;object-fit:contain;filter:none;opacity:.9;border-radius:14px}
 .intro .mono{width:60px;height:60px;border-radius:16px;background:#D7DADE;color:#fff;font:700 30px/60px Inter,system-ui,sans-serif;text-align:center}
+.intro .mono.heart{background:transparent;color:var(--intro-accent,#ff6ad9);display:grid;place-items:center;filter:drop-shadow(0 0 10px rgba(255,106,217,.35))}
+.intro .mono.heart svg{width:44px;height:44px;display:block}
 .hud{position:absolute;left:0;top:0;opacity:0;transform:translateY(14px);display:flex;align-items:center;gap:10px;padding:6px 6px 6px 10px;background:rgba(30,30,30,.94);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);color:#fff;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.28),inset 0 0 0 1px rgba(255,255,255,.07);font:500 12px/1 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;pointer-events:auto;transition:opacity .45s ease,transform .45s cubic-bezier(.2,.8,.2,1);white-space:nowrap;user-select:none;z-index:5;cursor:grab}
 .hud.on{opacity:1;transform:translateY(0)}
 .hud.dragging{cursor:grabbing;transition:none}
@@ -1888,6 +1905,7 @@
       const rgb = (pb.color.match(/[\d.]+/g) || [255, 255, 255]).map(Number);
       const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
       if (lum < 0.4) this.host.style.setProperty("--ph", "#3B3D42");
+      this.host.style.setProperty("--intro-accent", THEME.accent || "#ff6ad9");
       if (pb.image && pb.image !== "none") {
         this.bg.style.backgroundImage = pb.image;
         this.bg.style.backgroundSize = pb.size;
@@ -1909,8 +1927,8 @@
       const mono = () => {
         this.intro.innerHTML = "";
         const d = document.createElement("div");
-        d.className = "mono";
-        d.textContent = (label[0] || "?").toUpperCase();
+        d.className = "mono heart";
+        d.innerHTML = HEART_ICON;
         this.intro.appendChild(d);
       };
       const href = sized.length ? sized[0].href : location.origin + "/favicon.ico";
@@ -3316,6 +3334,8 @@
   // currently is.
   const ORIENTATION_ICON =
     '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3.2" width="12" height="3.6" rx="1"/><rect x="2" y="9.2" width="12" height="3.6" rx="1"/></svg>';
+  const HEART_ICON =
+    '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.2s-8.4-5.3-8.4-11.2A4.7 4.7 0 0 1 12 7.1a4.7 4.7 0 0 1 8.4 2.9c0 5.9-8.4 11.2-8.4 11.2z"/></svg>';
 
   class Sound {
     constructor() {
@@ -3988,6 +4008,11 @@
         await Promise.race([document.fonts.ready, sleep(quiet ? 300 : 1200)]);
       } catch (_) {}
       mark("fonts");
+      if (typeof window.__swarmCursorsWaitIdle === "function") {
+        await window.__swarmCursorsWaitIdle();
+        if (this.dead) return;
+      }
+      mark("idle");
       this.view.measure();
       const shot = await shotP;
       if (shot) {

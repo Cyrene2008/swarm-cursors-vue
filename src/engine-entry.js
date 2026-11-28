@@ -17,10 +17,10 @@ export function isRunning() {
   return !!(a && a.app && !a.app.dead);
 }
 
-export function start() {
+export function start(opts) {
   const a = api();
   if (!a) throw new Error("[swarm-cursors] engine did not initialise");
-  if (!a.app) a.start();
+  if (!a.app) a.start(opts);
 }
 
 export function stop(reveal) {

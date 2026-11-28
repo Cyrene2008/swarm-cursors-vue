@@ -131,8 +131,94 @@ function noopCore() {
   };
 }
 
+// Track in-flight fetches/XHRs so the engine can wait for a page's dynamic
+// content before capturing it. Without this, a page that is still fetching
+// release/API data gets captured in its "loading" state, and the rebuild
+// briefly shows spinners that the real page has already replaced.
+function installNetworkTracker() {
+  if (typeof window === "undefined") return null;
+  if (window.__swarmCursorsNet) return window.__swarmCursorsNet;
+
+  const net = {
+    inflight: 0,
+    last: typeof performance !== "undefined" ? performance.now() : Date.now(),
+  };
+
+  try {
+    const origFetch = window.fetch;
+    if (typeof origFetch === "function") {
+      window.fetch = function () {
+        net.inflight++;
+        net.last = performance.now();
+        try {
+          return origFetch.apply(this, arguments).finally(function () {
+            net.inflight--;
+            net.last = performance.now();
+          });
+        } catch (err) {
+          net.inflight--;
+          throw err;
+        }
+      };
+    }
+  } catch (_) {}
+
+  try {
+    const proto = window.XMLHttpRequest && window.XMLHttpRequest.prototype;
+    if (proto && !proto.__swarmCursorsPatched) {
+      const open = proto.open;
+      const send = proto.send;
+      proto.open = function () {
+        this.__swarmCursorsTracked = true;
+        return open.apply(this, arguments);
+      };
+      proto.send = function () {
+        if (this.__swarmCursorsTracked) {
+          net.inflight++;
+          net.last = performance.now();
+          this.addEventListener(
+            "loadend",
+            function () {
+              net.inflight--;
+              net.last = performance.now();
+            },
+            { once: true }
+          );
+        }
+        return send.apply(this, arguments);
+      };
+      proto.__swarmCursorsPatched = true;
+    }
+  } catch (_) {}
+
+  net.waitIdle = function (quiet, timeout) {
+    const q = quiet == null ? 600 : quiet;
+    const max = timeout == null ? 8000 : timeout;
+    const started = performance.now();
+    return new Promise(function (resolve) {
+      const check = function () {
+        const now = performance.now();
+        if ((net.inflight === 0 && now - net.last >= q) || now - started >= max) {
+          resolve();
+        } else {
+          setTimeout(check, 100);
+        }
+      };
+      check();
+    });
+  };
+
+  window.__swarmCursorsNet = net;
+  window.__swarmCursorsWaitIdle = function () {
+    return net.waitIdle(600, 8000);
+  };
+  return net;
+}
+
 export function createSwarmCursors(options) {
   if (typeof window === "undefined" || typeof document === "undefined") return noopCore();
+
+  installNetworkTracker();
 
   const opts = resolveOptions(options);
   const listeners = new Map();
@@ -171,6 +257,7 @@ export function createSwarmCursors(options) {
   let destroyed = false;
   let runId = 0;
   let startPromise = null;
+  let lastModel = null;
 
   function snapshot() {
     return { ...state };
@@ -242,9 +329,24 @@ export function createSwarmCursors(options) {
     });
   }
 
+  function faviconHref() {
+    try {
+      const links = [
+        ...document.querySelectorAll(
+          'link[rel~="icon"], link[rel="apple-touch-icon"], link[rel="shortcut icon"]'
+        ),
+      ];
+      const href = links.map((l) => l.href).filter(Boolean)[0];
+      return href || location.origin + "/favicon.ico";
+    } catch (_) {
+      return "";
+    }
+  }
+
   function ensureCover() {
     if (opts.cover === false || cover) return;
     cover = createCover({
+      logo: faviconHref(),
       color: opts.coverColor,
       dark: opts.coverColorDark,
       accent: opts.accent,
@@ -336,6 +438,7 @@ export function createSwarmCursors(options) {
       if (destroyed) return;
       const app = window.__divPointers && window.__divPointers.app;
       if (app && !app.dead) {
+        if (app.model) lastModel = app.model;
         if (!state.running) setState({ running: true });
         if (!app.complete && revealScheduled) {
           revealScheduled = false;
@@ -357,7 +460,9 @@ export function createSwarmCursors(options) {
     }, 320);
   }
 
-  function start() {
+  function begin(options) {
+    const quiet = !!(options && options.quiet);
+    const prevModel = options && options.prevModel;
     if (destroyed || !state.pageEnabled) return Promise.resolve();
     if (state.running) return Promise.resolve();
     if (state.loading && startPromise) return startPromise;
@@ -385,7 +490,7 @@ export function createSwarmCursors(options) {
       .then((mod) => {
         if (destroyed || id !== runId) return;
         applyTheme();
-        mod.start();
+        mod.start({ quiet, prevModel });
         setState({ running: true, loading: false, played: true });
         watch();
       })
@@ -408,6 +513,10 @@ export function createSwarmCursors(options) {
     return startPromise;
   }
 
+  function start() {
+    return begin();
+  }
+
   function stop(reveal) {
     runId++;
     startPromise = null;
@@ -424,13 +533,13 @@ export function createSwarmCursors(options) {
     else start().catch(function () {});
   }
 
-  function armAuto(delay) {
+  function armAuto(delay, options) {
     if (destroyed || !state.pageEnabled) return;
     clearTimeout(autoTimer);
     const wait = Math.max(0, delay == null ? opts.autoDelay : delay);
     autoTimer = setTimeout(() => {
       if (destroyed || !state.pageEnabled || state.running || state.loading) return;
-      start().catch(function () {});
+      begin(options).catch(function () {});
     }, wait);
   }
 
@@ -545,7 +654,15 @@ export function createSwarmCursors(options) {
     if (pill) pill.hide();
     if (companion) companion.hide();
     showCover();
-    armAuto(first ? opts.autoDelay : opts.routeDelay);
+    if (state.running) {
+      // The engine is already on screen and handles the route restart itself;
+      // the cover is only a transition layer below it.
+      clearTimeout(coverTimer);
+      coverTimer = setTimeout(hideCover, 800);
+    }
+    const routeOpts =
+      !first && lastModel ? { quiet: true, prevModel: lastModel } : undefined;
+    armAuto(first ? opts.autoDelay : opts.routeDelay, routeOpts);
   }
 
   function attachRouter(router) {

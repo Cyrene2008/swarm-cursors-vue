@@ -20,22 +20,22 @@ const CSS = [
   "  background: radial-gradient(700px 460px at 50% 38%, rgba(255, 106, 217, .14), transparent 70%);",
   "  background: radial-gradient(700px 460px at 50% 38%, color-mix(in srgb, var(--accent, #ff6ad9) 14%, transparent), transparent 70%);",
   "}",
-  ".c {",
+  ".logo {",
   "  position: absolute;",
   "  left: 50%;",
   "  top: 50%;",
-  "  width: 34px;",
-  "  height: 34px;",
+  "  width: 64px;",
+  "  height: 64px;",
   "  transform: translate(-50%, -50%);",
-  "  filter: drop-shadow(0 0 7px var(--accent, #ff6ad9));",
+  "  filter: drop-shadow(0 8px 18px rgba(255, 106, 217, .22));",
   "  animation: cover-bob 2.2s ease-in-out infinite;",
   "}",
-  ".c svg { width: 100%; height: 100%; display: block; overflow: visible; }",
-  ".c path { fill: var(--accent, #ff6ad9); stroke: #fff; stroke-width: 1.1; stroke-linejoin: round; }",
+  ".logo img { width: 100%; height: 100%; display: block; object-fit: contain; border-radius: 16px; }",
+  ".logo svg { width: 100%; height: 100%; display: block; color: var(--accent, #ff6ad9); }",
   ".line {",
   "  position: absolute;",
   "  left: 50%;",
-  "  top: calc(50% + 34px);",
+  "  top: calc(50% + 48px);",
   "  width: 64px;",
   "  height: 2px;",
   "  transform: translateX(-50%);",
@@ -53,13 +53,13 @@ const CSS = [
   "  50% { opacity: .7; transform: translateX(-50%) scaleX(1); }",
   "}",
   "@media (prefers-reduced-motion: reduce) {",
-  "  .c, .line { animation: none; }",
+  "  .logo, .line { animation: none; }",
   "}",
 ].join("\n");
 
-const SVG = [
+const HEART_SVG = [
   '<svg viewBox="0 0 24 24" aria-hidden="true">',
-  '  <path d="M4.3 2.4 18.6 10.6l-6.1 1.1 3.3 6.5-3.1 1.5-3.3-6.5-4.8 3.5z"/>',
+  '  <path fill="currentColor" d="M12 21.2s-8.4-5.3-8.4-11.2A4.7 4.7 0 0 1 12 7.1a4.7 4.7 0 0 1 8.4 2.9c0 5.9-8.4 11.2-8.4 11.2z"/>',
   "</svg>",
 ].join("");
 
@@ -86,13 +86,24 @@ export function createCover(options) {
 
   const glow = document.createElement("div");
   glow.className = "glow";
-  const cursor = document.createElement("div");
-  cursor.className = "c";
-  cursor.innerHTML = SVG;
+  const logo = document.createElement("div");
+  logo.className = "logo";
+  if (opts.logo) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.draggable = false;
+    img.onerror = function () {
+      logo.innerHTML = HEART_SVG;
+    };
+    img.src = opts.logo;
+    logo.appendChild(img);
+  } else {
+    logo.innerHTML = HEART_SVG;
+  }
   const line = document.createElement("div");
   line.className = "line";
   root.appendChild(glow);
-  root.appendChild(cursor);
+  root.appendChild(logo);
   root.appendChild(line);
 
   let hideTimer = null;
