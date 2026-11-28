@@ -1732,6 +1732,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
 .sa{background-color:rgba(13,153,255,.28)!important}
 .ov{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 .badges,.cursors{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.cursors[hidden]{display:none}
 .badge{position:absolute;transform:translate(-50%);padding:1px 4px;border-radius:2px;color:#fff;font:600 11px/16px Inter,system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
 .cursor{position:absolute;left:0;top:0;will-change:transform}
 .cursor svg{position:absolute;overflow:visible;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.28));transition:filter .25s ease}
@@ -4077,6 +4078,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       this.routerManaged = !!opts?.routerManaged;
       const shotP = this.loadShot();
       this.view = new View(this.env);
+      this.view.cursorsEl.hidden = !!opts?.hideWorkerPointers;
       if (this.env.route) {
         this.releasePersistentClip = bindRouteLayout(this.view.host);
         // The cover owns the first frames. Never fade through the real page

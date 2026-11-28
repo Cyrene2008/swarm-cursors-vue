@@ -1,0 +1,103 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Checking link playback and worker pointer visibility</title>
+<style>
+  body { font: 18px system-ui; background: #f8eef9; color: #312434 }
+  nav, main { padding: 16px }
+  article { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px }
+  p { padding: 12px; margin: 0; border: 1px solid #ddd; background: white }
+</style>
+<nav data-swarm-persist><a href="#clock">Clock</a> <a href="#timer">Timer</a> <a href="#groups">Groups</a></nav>
+<main><h1>First screen</h1><article></article></main>
+<script type="module">
+  import { createSwarmCursors } from "../src/core.js";
+  const route = fullPath => ({ fullPath, meta: {} });
+  const currentRoute = { value: route("/start") };
+  const resolve = to => ({ href: "#" + to.fullPath.slice(1) });
+  const before = new Set(), after = new Set();
+  const hook = set => fn => { set.add(fn); return () => set.delete(fn); };
+  const router = { currentRoute, resolve, beforeEach: hook(before), afterEach: hook(after), isReady: () => Promise.resolve() };
+  const title = document.querySelector("h1");
+  const content = document.querySelector("article");
+  const core = createSwarmCursors({ router, autoOnRoute: "link", routeDelay: 0, button: false,
+    companionMode: "replace", hideWorkerPointers: true, autoReveal: false });
+  const frame = () => new Promise(requestAnimationFrame);
+  const check = (truth, message) => { if (!truth) throw Error(message); };
+  const coverIsOpen = () => document.querySelector("swarm-cover")?.style.opacity === "1";
+  const app = () => window.__divPointers?.app;
+  const jump = (to, failure) => {
+    const from = currentRoute.value;
+    for (const fn of before) fn(to, from);
+    if (!failure) {
+      history.replaceState({}, "", resolve(to).href);
+      currentRoute.value = to;
+      title.textContent = to.fullPath;
+      content.replaceChildren(...Array.from({ length: 18 }, (_, i) => {
+        const p = document.createElement("p");
+        p.textContent = "Draw this card " + (i + 1);
+        return p;
+      }));
+    }
+    for (const fn of after) fn(to, from, failure);
+  };
+  document.querySelector("nav").addEventListener("click", event => {
+    const link = event.target.closest("a");
+    event.preventDefault();
+    jump(route("/" + link.hash.slice(1)));
+  });
+  const link = name => document.querySelector(`a[href="#${name}"]`);
+  const activate = (name, pointerType) => {
+    const init = { bubbles: true, composed: true, cancelable: true, pointerType, detail: 1 };
+    link(name).dispatchEvent(new PointerEvent("pointerdown", init));
+    link(name).dispatchEvent(new PointerEvent("click", init));
+  };
+  async function until(predicate, message) {
+    const end = performance.now() + 10000;
+    do {
+      const value = predicate();
+      if (value) return value;
+      await frame();
+    } while (performance.now() < end);
+    throw Error(message);
+  }
+  async function quiet(path) {
+    for (let i = 0; i < 6; i++) await frame();
+    check(title.textContent === path && !app() && !coverIsOpen(), "Unexpected playback for " + path);
+  }
+  try {
+    await frame();
+    check(!app() && !coverIsOpen(), "'link' rebuilt the first screen without auto");
+    jump(route("/programmatic"));
+    await quiet("/programmatic");
+    activate("timer", "touch");
+    await quiet("/timer");
+    activate("groups", "pen");
+    await quiet("/groups");
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      link("clock").click(); // Enter/assistive activation can have detail=0.
+      check(coverIsOpen(), "No cover for a link activated without a pointer");
+      const running = await until(() => app()?.engine?.started && app(), "No engine for a link activated without a pointer");
+      const workerLayer = running.view.root.querySelector('[part="worker-pointers"]');
+      check(getComputedStyle(workerLayer).display === "none", "Initial worker pointers visible");
+      check(document.querySelector("swarm-companion"), "Companion was removed");
+      await until(() => running.engine.doneCount > 0 && running.view.root.querySelector("svg.ov rect"), "No incremental drawing or visible outlines");
+      core.setWorkerPointersHidden(false);
+      check(app() === running && getComputedStyle(workerLayer).display !== "none", "Showing pointers restarted or did not update the drawing");
+      core.setWorkerPointersHidden(true);
+      check(app() === running && getComputedStyle(workerLayer).display === "none", "Hiding pointers restarted or did not update the drawing");
+      activate("timer", "mouse");
+      check(coverIsOpen(), "No cover for a mouse link");
+      const next = await until(() => app() !== running && app()?.engine?.started && app(), "No engine for a mouse link");
+      check(next.view.cursorsEl.hidden, "Worker setting did not survive navigation");
+    } else {
+      link("clock").click();
+      await quiet("/clock");
+    }
+    document.title = "PASS";
+  } catch (error) {
+    document.title = "FAIL: " + error.message;
+  } finally {
+    core.destroy();
+    document.body.append(document.title);
+  }
+</script>
