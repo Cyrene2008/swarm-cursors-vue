@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0
+
+- Set `companionMode: "replace"` to use the themed, stemless arrow from entry
+  into an enabled page, through the cover and drawing, and after the reveal.
+  Text, controls, drag and resize cursors retain their native feedback. The
+  default remains `"follow"`, which appears after the rebuild.
+- Use a root CSS variable in the cursor palette to track app theme changes,
+  including a stationary native arrow. Replacement is suspended on touch,
+  for reduced motion and forced colors, and outside the page.
+
 ## 1.3.1
 
 - Mark the main content area with `data-swarm-pageview` to center the cover

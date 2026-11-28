@@ -2,6 +2,9 @@
 // with a gentle lag. It lives outside the engine overlay, so it survives the
 // automatic "Go live" fade.
 
+import { createNativeCompanion } from "./native-companion.js";
+import { ARROW } from "./arrow.js";
+
 const CSS = [
   ":host {",
   "  all: initial;",
@@ -33,13 +36,14 @@ const CSS = [
 
 const SVG = [
   '<svg viewBox="0 0 24 24" aria-hidden="true">',
-  '  <path d="M4.3 2.4 18.6 10.6l-6.1 1.1 3.3 6.5-3.1 1.5-3.3-6.5-4.8 3.5z"/>',
+  '  <path d="' + ARROW + '"/>',
   "</svg>",
 ].join("");
 
 export function createCompanion(options) {
   const opts = options || {};
   if (typeof document === "undefined" || typeof window === "undefined") return null;
+  if (opts.mode === "replace") return createNativeCompanion(opts.color, ARROW);
 
   const fine =
     !window.matchMedia || !window.matchMedia("(pointer: coarse)").matches;

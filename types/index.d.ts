@@ -75,8 +75,10 @@ export interface SwarmCursorsOptions {
   hud?: boolean;
   /** Enable the synthesized soundtrack. Default: false. */
   sound?: boolean;
-  /** Leave one cursor companion after the rebuild. Default: true. */
+  /** Enable the companion cursor. Default: true. */
   companion?: boolean;
+  /** Follow the mouse after a rebuild (default), or replace its arrow throughout an enabled page. */
+  companionMode?: "follow" | "replace";
   /** Fade back to the real page when the rebuild completes. Default: true (false when hud is true). */
   autoReveal?: boolean;
   /** Delay before the automatic reveal, in ms. Default: 1600. */

@@ -52,13 +52,13 @@ npm run build
 npm pack
 ```
 
-会得到 `swarm-cursors-vue-1.3.1.tgz`，别人可以：
+会得到 `swarm-cursors-vue-1.4.0.tgz`，别人可以：
 
 ```bash
-npm install ./swarm-cursors-vue-1.3.1.tgz
+npm install ./swarm-cursors-vue-1.4.0.tgz
 ```
 
-如果发布到 npm，把 `package.json` 里的 `name`、`version` 改成自己的，然后 `npm publish`。
+维护者使用 [npm 发布指南](./PUBLISHING.md) 将验证过的 tarball 提交到 npm 待审区，由维护者审核后才公开。正式版本可用后，应用可直接运行 `npm install swarm-cursors-vue@1.4.0`。
 
 ### 开发
 
@@ -181,7 +181,7 @@ core.setPageEnabled(true)
 
 - `hud: false`：不显示底部操作栏（Tour / 倍速 / 录制 / Go live）
 - `sound: false`：不播放合成音效
-- `companion: true`：播放结束后自动淡回真实页面，只留一只跟随鼠标的粉色光标
+- `companion: true`：默认 `companionMode: 'follow'` 在重建结束后显示跟随光标。1.4.0 的 `'replace'` 模式从进入启用页面起，就把普通区域的系统箭头换成主题色的无尾柄箭头；封面、绘制和完成后都保持，不再另画一枚跟随光标。文本选择、链接、控件和调整大小等操作保留原光标。禁用页面、关闭陪伴光标、触摸、减少动态效果或系统强制配色时不替换。
 - `autoReveal: true`：播放完成后自动 reveal，不需要手动点 Go live
 - `cover: true`：路由切换时先用主题遮罩盖住新页面，引擎在遮罩后捕获，再开始画。这样不会“先看到完整的新页面，再被清空”，也不会让新页面内容消失
 
@@ -297,7 +297,8 @@ const { start, stop, toggle, running, loading, loaded, error } = useSwarmCursors
 | `colors` | string[] | `null` | 光标调色板，不传用原版 12 色 |
 | `hud` | boolean | `false` | 显示底部操作栏（Tour / 倍速 / 录制 / Go live） |
 | `sound` | boolean | `false` | 合成音效 |
-| `companion` | boolean | `true` | 播放结束后留一只陪伴光标 |
+| `companion` | boolean | `true` | 启用陪伴光标，由模式决定显示时机 |
+| `companionMode` | `'follow' \| 'replace'` | `'follow'` | 在鼠标旁边跟随，或用主题箭头替换网页普通区域的系统箭头 |
 | `autoReveal` | boolean | `true` | 播放完成后自动淡回真实页面；`hud: true` 时默认 false |
 | `autoRevealDelay` | number | `1600` | 自动 reveal 延迟（ms） |
 | `captureDelay` | number | `0` | 遮罩后等待动态内容加载再捕获（ms） |
@@ -314,6 +315,8 @@ const { start, stop, toggle, running, loading, loaded, error } = useSwarmCursors
 | `errorSublabel` | string | 中/英自动 | 加载失败副文案 |
 | `replayLabel` | string | 中/英自动 | 播放过一次后的主文案 |
 | `replaySublabel` | string | 中/英自动 | 播放过一次后的副文案 |
+
+陪伴光标采用 `colors[0]`，未提供调色板时采用 `accent`。若应用已有主题色，设置 `accent: 'var(--app-accent)'` 和 `colors: ['var(--app-accent)']`，并把该变量定义在 `:root` 上；运行时换肤后，正在绘制的光标和已替换的箭头都会更新，无须重新安装插件。
 
 也可以把文案集中写在 `labels` 里：
 

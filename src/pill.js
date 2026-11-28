@@ -132,12 +132,14 @@ const CSS = [
   "}",
 ].join("\n");
 
+import { ARROW } from "./arrow.js";
+
 const HTML = [
   '<button type="button" part="button" data-state="idle">',
   '  <span class="orb" aria-hidden="true">',
   '    <svg viewBox="0 0 24 24">',
-  '      <path class="c1" d="M4.3 2.4 18.6 10.6l-6.1 1.1 3.3 6.5-3.1 1.5-3.3-6.5-4.8 3.5z"/>',
-  '      <path class="c2" d="M10.4 8.1 21.5 14.7l-4.4.8 2.4 4.7-2.4 1.2-2.4-4.8-3.5 2.5z"/>',
+  `      <path class="c1" d="${ARROW}"/>`,
+  `      <path class="c2" transform="translate(8 6) scale(.72)" d="${ARROW}"/>`,
   '    </svg>',
   '    <i class="dot d1"></i>',
   '    <i class="dot d2"></i>',

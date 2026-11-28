@@ -1,0 +1,125 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Checking companion cursors</title>
+<style>
+  :root { --app-accent: rgb(19, 87, 156) }
+  body { font: 16px system-ui; margin: 16px }
+  #blank, #resize, #busy { min-height: 30px; border: 1px solid gray }
+  #resize { cursor: ew-resize } #busy { cursor: wait } a { cursor: pointer }
+  p { width: 80%; padding: 8px }
+</style>
+<main role="main">
+  <div id="blank"></div><p id="para">Selectable text</p><input id="input" aria-label="Edit">
+  <a id="link" href="#ok">Clickable</a> <button disabled>Disabled</button>
+  <div id="resize"></div><div id="busy"></div><iframe title="Native region" srcdoc="frame"></iframe>
+</main>
+<script type="module">
+  // Serve the repository and open this file with a mouse, then with touch or
+  // reduced motion. A browser driver may supply real mouse/touch input hooks.
+  import { createCompanion } from "../src/companion.js";
+  import { createSwarmCursors } from "../src/core.js";
+  const $ = s => document.querySelector(s), frame = () => new Promise(requestAnimationFrame);
+  const check = (ok, message) => { if (!ok) throw Error(message); };
+  async function until(fn, msg) {
+    const deadline = performance.now() + 15000;
+    while (!fn()) { check(performance.now() < deadline, msg); await frame(); }
+  }
+  const varColor = "var(--app-accent)", swatch = color => document.documentElement.style.setProperty("--app-accent", color);
+  const cursor = el => getComputedStyle(el).cursor;
+  const themed = el => cursor(el).includes("5 3, auto") && cursor(el).includes("image/svg");
+  async function move(el, at) {
+    const r = el.getBoundingClientRect();
+    const x = at?.x ?? (r.left + r.right) / 2, y = at?.y ?? (r.top + r.bottom) / 2;
+    if (window.testMouse) await window.testMouse(x, y);
+    else el.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse", clientX: x, clientY: y, bubbles: true }));
+    await frame(); await frame();
+  }
+  const checks = [];
+  let core, companion;
+  try {
+    if (!matchMedia("(any-pointer: fine)").matches || matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)").matches) {
+      companion = createCompanion({ mode: "replace", color: varColor }); companion.show();
+      if (window.testTap) await window.testTap(80, 25);
+      await move($("#blank"));
+      check(!themed($("#blank")), "Touch/accessibility settings enabled a themed pointer");
+      checks.push("native fallback");
+    } else {
+      const blank = $("#blank");
+      await move(blank, { x: 70, y: 24 }); // before the plugin can receive any pointer event
+      let before, after;
+      const home = { fullPath: "/first", meta: {} }, currentRoute = { value: home };
+      const router = { currentRoute, isReady: () => Promise.resolve(),
+        beforeEach(fn) { before = fn; }, afterEach(fn) { after = fn; } };
+      const navigate = (name, option) => {
+        const from = currentRoute.value, to = { fullPath: "/" + name, meta: { swarmCursors: option } };
+        before(to, from); currentRoute.value = to; history.pushState({}, "", "#" + name); after(to, from);
+      };
+      core = createSwarmCursors({ companionMode: "replace", button: false, sound: false, hud: false,
+        accent: varColor, colors: [varColor], router, auto: true, autoOnRoute: true,
+        autoDelay: 120, routeDelay: 100, autoReveal: false });
+      if (window.testMouse || blank.matches(":hover")) {
+        check(blank.matches(":hover") && themed(blank), "Installation required another mouse movement on the hovered background");
+        checks.push("stationary first paint");
+      } else await move(blank); // synthetic events cannot establish the browser's :hover chain
+      check($("swarm-cover").style.opacity === "1" && themed(blank), "Initial cover lost the native replacement");
+      const path = () => window.__divPointers?.app?.view?.root.querySelector(".cursor svg path");
+      await until(() => path() && getComputedStyle(path()).fill === "rgb(19, 87, 156)", "Engine did not inherit app theme");
+      const outline = path().getAttribute("d"), vertices = outline.match(/[\d.]+/g).map(Number);
+      check(/^M[^A-Za-z]+L[^A-Za-z]+L[^A-Za-z]+L[^A-Za-z]+Z$/i.test(outline), "Arrow has a tail or curved sides");
+      const scale = (vertices[7] - vertices[1]) / 64;
+      const reference = [0, 0, 54, 43, 27, 40, 10, 64];
+      check(reference.every((n, i) => Math.abs(vertices[i] - vertices[i % 2] - n * scale) < 0.02),
+        "Arrow outline differs from the four reference vertices");
+      swatch("rgb(207, 61, 113)");
+      await until(() => getComputedStyle(path()).fill === "rgb(207, 61, 113)", "Active working cursors did not switch theme");
+      await until(() => window.__divPointers.app?.engine.started, "Engine did not start");
+      check(themed(blank) && decodeURIComponent(cursor(blank)).includes(outline), "Working cursors and native arrow differ during drawing");
+      core.stop(true);
+      await until(() => !core.getState().running, "Rebuild did not reveal");
+      check(themed(blank), "Reveal lost the replacement without mouse movement");
+      navigate("off", false);
+      check(!themed(blank), "Disabled route kept the themed cursor");
+      navigate("next", {});
+      check($("swarm-cover").style.opacity === "1" && themed(blank), "Returning to an enabled route required mouse movement");
+      await until(() => window.__divPointers.app?.env.route && window.__divPointers.app.engine.started, "Route never started drawing");
+      check(themed(blank), "Route drawing lost the replacement");
+      navigate("hidden-companion", { companion: false });
+      check(!themed(blank), "companion:false did not restore the system cursor immediately");
+      navigate("on-again", {});
+      check(themed(blank), "Re-enabled companion did not resume immediately");
+      core.stop(true);
+      const actualColor = () => decodeURIComponent(cursor($("#blank")));
+      check(actualColor().includes("rgb(207, 61, 113)"), "Native SVG has the wrong resolved color");
+      swatch("rgb(35, 170, 91)");
+      await until(() => actualColor().includes("rgb(35, 170, 91)"), "Stationary native cursor kept its old theme");
+      checks.push("shared four-vertex outline", "theme changes without movement", "entry, cover, drawing, reveal and routes");
+
+      const para = $("#para"), range = document.createRange();
+      range.selectNodeContents(para); const text = range.getBoundingClientRect();
+      await move(para, { x: text.left + 5, y: (text.top + text.bottom) / 2 });
+      check(!themed(para), "Selectable glyphs lost the text cursor");
+      await move(para); check(themed(para), "Empty space in a paragraph lost the themed arrow");
+      for (const sel of ["#input", "#link", "button", "#resize", "#busy", "iframe"]) {
+        const el = $(sel); await move(el); check(!themed(el) && !themed(para), "Overrode native control: " + sel);
+      }
+      check(cursor($("#resize")) === "ew-resize" && cursor($("#busy")) === "wait" && cursor($("#link")) === "pointer", "Changed authored cursors");
+      checks.push("text, links, controls, resize, wait and iframe");
+      await move(blank); check(themed(blank), "Could not resume after iframe");
+      window.dispatchEvent(new PointerEvent("pointerout", { relatedTarget: null }));
+      check(!themed(blank), "Leaving the page did not restore the system cursor");
+      await move(blank, { x: 80, y: 26 });
+      window.dispatchEvent(new PointerEvent("pointermove", { pointerType: "touch" }));
+      check(!themed(blank), "Touch retained the mouse replacement");
+      await move(blank, { x: 90, y: 26 });
+      core.setPageEnabled(false); check(!themed(blank), "Disabled page retained the themed arrow");
+      core.destroy(); core = null;
+      companion = createCompanion({ color: varColor }); companion.show();
+      const arrow = companion.el.shadowRoot.querySelector(".c path");
+      check(arrow.getAttribute("d") === outline, "The follower still has the old arrow");
+      check(getComputedStyle(arrow).fill === "rgb(35, 170, 91)", "Default follow mode did not use the theme");
+      swatch("rgb(71, 79, 159)"); check(getComputedStyle(arrow).fill === "rgb(71, 79, 159)", "Follow mode did not change theme");
+      checks.push("leave, touch, disabled page, default follow");
+    }
+    document.title = "PASS";
+  } catch (error) { document.title = "FAIL: " + error.message; }
+  finally { core?.destroy(); companion?.destroy(); document.body.append(document.createTextNode(document.title + " " + checks.join("; "))); }
+</script>

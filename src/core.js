@@ -30,6 +30,7 @@ function defaults() {
     hud: false,
     sound: false,
     companion: true,
+    companionMode: "follow",
     autoReveal: true,
     autoRevealDelay: 1600,
     captureDelay: 0,
@@ -77,6 +78,7 @@ function resolveOptions(options) {
     hud: !!o.hud,
     sound: !!o.sound,
     companion: o.companion !== false,
+    companionMode: o.companionMode === "replace" ? "replace" : "follow",
     autoReveal: o.autoReveal !== false,
     autoRevealDelay: Math.max(
       0,
@@ -328,10 +330,28 @@ export function createSwarmCursors(options) {
   }
 
   function ensureCompanion() {
-    if (pageOpts.companion === false || companion) return;
+    if (companion) return;
     companion = createCompanion({
+      mode: opts.companionMode,
       color: (opts.colors && opts.colors[0]) || opts.accent,
     });
+  }
+
+  // The native arrow belongs to the enabled page. Only the decorative
+  // follower has a lifecycle tied to the end of a drawing.
+  function syncArrow(enabled = state.pageEnabled && pageOpts.companion !== false) {
+    if (opts.companionMode !== "replace") return;
+    if (enabled && !destroyed) { ensureCompanion(); companion?.show(); }
+    else companion?.hide();
+  }
+
+  function routeArrow(route) {
+    const page = routePageOptions(route);
+    syncArrow(page.enabled !== false && (page.companion ?? opts.companion));
+  }
+
+  function hideFollower() {
+    if (opts.companionMode === "follow") companion?.hide();
   }
 
   function faviconHref() {
@@ -362,6 +382,7 @@ export function createSwarmCursors(options) {
     if (opts.cover === false) return;
     ensureCover();
     if (!cover) return;
+    hideFollower();
     cover.show(route);
     if (!guard) committedCover = { route };
     clearTimeout(coverTimer);
@@ -378,8 +399,12 @@ export function createSwarmCursors(options) {
   }
 
   function restoreCover() {
+    syncArrow();
     if (committedCover) showCover(committedCover.route);
-    else hideCover(true);
+    else {
+      hideCover(true);
+      if (opts.companionMode === "follow" && companion && state.pageEnabled && state.played && !state.running && !state.loading && pageOpts.companion) companion.show();
+    }
   }
 
   function hideCover(immediate = false) {
@@ -439,7 +464,7 @@ export function createSwarmCursors(options) {
       if (pageOpts.companion !== false) ensureCompanion();
       if (pill || companion) {
         showTimer = setTimeout(() => {
-          if (destroyed || !state.pageEnabled) return;
+          if (destroyed || !state.pageEnabled || pendingRoute || committedCover) return;
           if (pill) {
             pillCopy("idle");
             pill.show();
@@ -490,7 +515,7 @@ export function createSwarmCursors(options) {
     clearTimeout(revealTimer);
     revealScheduled = false;
     applyTheme();
-    if (companion) companion.hide();
+    hideFollower();
     ensurePill();
     if (pill) {
       pill.hide();
@@ -518,7 +543,7 @@ export function createSwarmCursors(options) {
           onDrawing() {
             if (destroyed || id !== runId) return;
             committedCover = null;
-            if (!pendingRoute) hideCover();
+            if (!pendingRoute) { hideCover(); syncArrow(); }
           },
           onError,
         });
@@ -596,8 +621,9 @@ export function createSwarmCursors(options) {
 
   function setPageEnabled(value) {
     const enabled = value !== false;
-    if (state.pageEnabled === enabled) return;
+    if (state.pageEnabled === enabled) { syncArrow(); return; }
     state.pageEnabled = enabled;
+    syncArrow();
     if (!enabled) {
       clearTimeout(autoTimer);
       clearTimeout(showTimer);
@@ -691,7 +717,7 @@ export function createSwarmCursors(options) {
     }
 
     if (pill) pill.hide();
-    if (companion) companion.hide();
+    hideFollower();
     showCover(!first);
     // Only explicitly persistent UI survives a route. Similar cards and
     // headings on different pages must still be drawn on the blank canvas.
@@ -727,6 +753,7 @@ export function createSwarmCursors(options) {
       routerBeforeOff = router.beforeEach(function (to, from) {
         if (destroyed || reconfirmsFirst(to, from)) return;
         pendingRoute = to;
+        routeArrow(to);
         if (!opts.autoOnRoute || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
         const page = routePageOptions(to);
         if (page.enabled === false || autoAlreadyPlayed(to, false)) return;
@@ -822,6 +849,10 @@ export function createSwarmCursors(options) {
   // With a router, wait for the first route before showing the pill: a page
   // whose meta disables SwarmCursors should not flash it.
   state.pageEnabled = !hasRouter;
+  if (hasRouter) {
+    const current = opts.router.currentRoute?.value;
+    if (current && (!current.matched || current.matched.length)) routeArrow(current);
+  } else syncArrow();
 
   ensurePill();
   if (!state.pageEnabled && pill) pill.hide();

@@ -1,4 +1,5 @@
 import { bindRouteLayout, PERSIST_ATTRIBUTE } from "./persist.js";
+import { ARROW as ARROW_D } from "./arrow.js";
 
 /*
  * divPointers — npm / Vue build
@@ -194,11 +195,9 @@ import { bindRouteLayout, PERSIST_ATTRIBUTE } from "./persist.js";
 
   // ----------------------------------------------------------- cursor shapes
 
-  const ARROW_D =
-    "M4.6 3.9 C4.2 3.1 4.9 2.4 5.7 2.8 L20.6 9.4 C21.5 9.8 21.4 11.1 20.4 11.3 L13.9 12.9 C13.4 13 13 13.4 12.9 13.9 L11.3 20.4 C11.1 21.4 9.8 21.5 9.4 20.6 Z";
   const HOT = {
-    arrow: [5, 3.5],
-    dup: [5, 3.5],
+    arrow: [4.5, 2.5],
+    dup: [4.5, 2.5],
     pen: [3, 3],
     "pen-add": [3, 3],
     "pen-close": [3, 3],
@@ -3294,9 +3293,9 @@ import { bindRouteLayout, PERSIST_ATTRIBUTE } from "./persist.js";
   // HUD icons, matching SPK_ICON's language: 16x16, currentColor, mostly stroke —
   // so new buttons read as part of the same flat icon set, not pasted-on emoji.
   const CURSOR_ICON_SOLID =
-    '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M3.3 2.2 L13.2 7 L8.7 8.1 L7.3 12.7 Z"/></svg>';
+    `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="${ARROW_D}"/></svg>`;
   const CURSOR_ICON_GLOW =
-    '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M3.3 2.2 L13.2 7 L8.7 8.1 L7.3 12.7 Z"/>' +
+    `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path transform="scale(.667)" d="${ARROW_D}"/>` +
     '<path d="M12 .8 L12.6 2.3 L14.1 2.9 L12.6 3.5 L12 5 L11.4 3.5 L9.9 2.9 L11.4 2.3 Z" fill="currentColor" stroke="none"/></svg>';
   const HELP_ICON =
     '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.3"/><path d="M6.1 6.3a2 2 0 1 1 2.7 1.8c-.6.3-.9.7-.9 1.4"/><circle cx="8" cy="11.2" r=".15" fill="currentColor" stroke="none"/></svg>';

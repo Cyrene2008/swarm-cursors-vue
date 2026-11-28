@@ -36,9 +36,13 @@ export const swarmOptions = {
   hud: false,
   sound: false,
   autoReveal: true,  // 完成后恢复真实页面
-  companion: true,   // 恢复后保留一只跟随鼠标的光标
+  companion: true,   // 开启陪伴光标
 } satisfies SwarmCursorsOptions
 ```
+
+要让普通位置的系统箭头直接使用应用的主题，选择 `companionMode: 'replace'`；默认 `'follow'` 保留系统箭头，在旁边显示陪伴光标。将 `accent` 和 `colors[0]` 都指向应用根元素上已有的同一个 CSS 变量（例如 `accent: 'var(--app-accent)', colors: ['var(--app-accent)']`）。如果主题只存在于 Vue 状态或组件内部，在已有的换肤逻辑里执行 `document.documentElement.style.setProperty('--app-accent', 当前主题色值)`。这样即使鼠标不动，绘制光标和页面内的主题箭头也会随换肤更新。保留 `sound: false`，除非该应用明确开启音效。
+
+替换从进入已启用的页面开始，在封面、重建和恢复真实页面时持续生效，采用主题色、浅描边和没有尾柄的箭头。只作用于支持精细鼠标的网页普通区域。文字、表单、链接、拖拽/调整大小、自定义光标和第三方 iframe 保留浏览器或应用自己的反馈；`core.setPageEnabled(false)`、`swarmCursors: false`、页面设置 `companion: false` 或离开网页时即恢复原光标。触摸、减少动态效果及系统强制配色不替换。系统窗口和浏览器外部不受影响。
 
 **Vue 3 + Vue Router 4**：把插件加入现有应用入口，传入模板里 `<RouterLink>` 使用的同一个 router 实例。下例先解析首个路由，使插件安装时就能读到首屏的禁用配置，然后挂载应用。
 
