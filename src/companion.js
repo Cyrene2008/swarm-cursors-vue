@@ -3,7 +3,7 @@
 // automatic "Go live" fade.
 
 import { createNativeCompanion } from "./native-companion.js";
-import { ARROW } from "./arrow.js";
+import { arrowArtwork } from "./arrow.js";
 
 const CSS = [
   ":host {",
@@ -26,24 +26,23 @@ const CSS = [
   "  opacity: 0;",
   "  transform: translate3d(-100px, -100px, 0);",
   "  transition: opacity .6s ease;",
-  "  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .16)) drop-shadow(0 0 5px var(--c, #ff6ad9));",
+  "  filter: drop-shadow(0 1px 1px rgb(25 15 25 / 20%));",
   "}",
   ".c svg { width: 100%; height: 100%; display: block; overflow: visible; }",
-  ".c path { fill: var(--c, #ff6ad9); stroke: #fff; stroke-width: 1.15; stroke-linejoin: round; }",
   "@media (pointer: coarse) { :host { display: none; } }",
   "@media (prefers-reduced-motion: reduce) { :host { display: none; } }",
 ].join("\n");
 
 const SVG = [
   '<svg viewBox="0 0 24 24" aria-hidden="true">',
-  '  <path d="' + ARROW + '"/>',
+  arrowArtwork("var(--c, #ff6ad9)"),
   "</svg>",
 ].join("");
 
 export function createCompanion(options) {
   const opts = options || {};
   if (typeof document === "undefined" || typeof window === "undefined") return null;
-  if (opts.mode === "replace") return createNativeCompanion(opts.color, ARROW);
+  if (opts.mode === "replace") return createNativeCompanion(opts.color);
 
   const fine =
     !window.matchMedia || !window.matchMedia("(pointer: coarse)").matches;

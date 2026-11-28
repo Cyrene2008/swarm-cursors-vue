@@ -63,12 +63,10 @@
       check($("swarm-cover").style.opacity === "1" && themed(blank), "Initial cover lost the native replacement");
       const path = () => window.__divPointers?.app?.view?.root.querySelector(".cursor svg path");
       await until(() => path() && getComputedStyle(path()).fill === "rgb(19, 87, 156)", "Engine did not inherit app theme");
-      const outline = path().getAttribute("d"), vertices = outline.match(/[\d.]+/g).map(Number);
-      check(/^M[^A-Za-z]+L[^A-Za-z]+L[^A-Za-z]+L[^A-Za-z]+Z$/i.test(outline), "Arrow has a tail or curved sides");
-      const scale = (vertices[7] - vertices[1]) / 64;
-      const reference = [0, 0, 54, 43, 27, 40, 10, 64];
-      check(reference.every((n, i) => Math.abs(vertices[i] - vertices[i % 2] - n * scale) < 0.02),
-        "Arrow outline differs from the four reference vertices");
+      const outline = path().getAttribute("d");
+      const inside = (x, y) => path().isPointInFill(new DOMPoint(x, y));
+      check(inside(5, 4) && inside(8, 19) && inside(18, 13) && !inside(15, 18),
+        "The arrow tip, wings or open notch are missing");
       swatch("rgb(207, 61, 113)");
       await until(() => getComputedStyle(path()).fill === "rgb(207, 61, 113)", "Active working cursors did not switch theme");
       await until(() => window.__divPointers.app?.engine.started, "Engine did not start");
@@ -91,7 +89,7 @@
       check(actualColor().includes("rgb(207, 61, 113)"), "Native SVG has the wrong resolved color");
       swatch("rgb(35, 170, 91)");
       await until(() => actualColor().includes("rgb(35, 170, 91)"), "Stationary native cursor kept its old theme");
-      checks.push("shared four-vertex outline", "theme changes without movement", "entry, cover, drawing, reveal and routes");
+      checks.push("shared stemless dart", "theme changes without movement", "entry, cover, drawing, reveal and routes");
 
       const para = $("#para"), range = document.createRange();
       range.selectNodeContents(para); const text = range.getBoundingClientRect();

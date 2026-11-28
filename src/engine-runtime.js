@@ -1,5 +1,5 @@
 import { bindRouteLayout, PERSIST_ATTRIBUTE } from "./persist.js";
-import { ARROW as ARROW_D } from "./arrow.js";
+import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
 
 /*
  * divPointers — npm / Vue build
@@ -213,11 +213,11 @@ import { ARROW as ARROW_D } from "./arrow.js";
     const st = 'stroke="#fff" stroke-width="1.5" stroke-linejoin="round"';
     switch (shape) {
       case "arrow":
-        return `<path d="${ARROW_D}" fill="${c}" ${st}/>`;
+        return arrowArtwork(c);
       case "dup":
         return (
           `<path d="${ARROW_D}" transform="translate(4 3.5)" fill="#fff" stroke="${c}" stroke-width="1.3" stroke-linejoin="round"/>` +
-          `<path d="${ARROW_D}" fill="${c}" ${st}/>`
+          arrowArtwork(c)
         );
       case "pen":
       case "pen-add":

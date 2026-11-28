@@ -1,3 +1,5 @@
+import { arrowArtwork } from "./arrow.js";
+
 // Leave controls, selection and platform cursors to the browser. Only the
 // element under a real mouse gets a cursor declaration, never the whole page.
 const roles = "button link textbox checkbox combobox radio switch tab menuitem option slider spinbutton scrollbar".split(" ");
@@ -19,7 +21,7 @@ function overText(el, x, y) {
   return [...range.getClientRects()].some(r => r.left <= x && x < r.right && r.top <= y && y < r.bottom);
 }
 
-export function createNativeCompanion(color, arrow) {
+export function createNativeCompanion(color) {
   const marker = "data-swarm-arrow-" + (++instance);
   const probe = document.createElement("swarm-companion");
   probe.hidden = true;
@@ -61,7 +63,7 @@ export function createNativeCompanion(color, arrow) {
     const fill = getComputedStyle(probe).color;
     if (lastColor !== fill) {
       lastColor = fill;
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="27" height="27" viewBox="0 0 24 24"><path d="${arrow}" fill="${fill}" stroke="white" stroke-width="1.15" stroke-linejoin="round"/></svg>`;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="27" height="27" viewBox="0 0 24 24">${arrowArtwork(fill)}</svg>`;
       const css = `:where([${marker}]){cursor:url("data:image/svg+xml,${encodeURIComponent(svg)}") 5 3,auto}`;
       if (sheet) sheet.replaceSync(css);
       else fallback.textContent = css;

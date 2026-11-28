@@ -14,14 +14,16 @@ const CSS = [
   "  pointer-events: none;",
   "  opacity: 0;",
   "  transition: none;",
-  "  background: var(--bg, #fef7fb);",
+  "  background-color: var(--swarm-cover-light, #fef7fb);",
   "}",
+  "@media (prefers-color-scheme: dark) { :host(:not([data-scheme=light])) { background-color: var(--swarm-cover-dark, #1a0f16); } }",
+  ":host([data-scheme=dark]) { background-color: var(--swarm-cover-dark, #1a0f16); }",
   ".artwork { position: absolute; inset: 0; }",
   ".glow {",
   "  position: absolute;",
   "  inset: 0;",
   "  background: radial-gradient(700px 460px at 50% 38%, rgba(255, 106, 217, .14), transparent 70%);",
-  "  background: radial-gradient(700px 460px at 50% 38%, color-mix(in srgb, var(--accent, #ff6ad9) 14%, transparent), transparent 70%);",
+  "  background: radial-gradient(ellipse 430px 310px at 50% 50%, color-mix(in srgb, var(--swarm-cover-accent, #ff6ad9) 8%, transparent), transparent 76%);",
   "}",
   ".logo {",
   "  position: absolute;",
@@ -34,7 +36,7 @@ const CSS = [
   "  animation: cover-bob 2.2s ease-in-out infinite;",
   "}",
   ".logo img { width: 100%; height: 100%; display: block; object-fit: contain; border-radius: 16px; }",
-  ".logo svg { width: 100%; height: 100%; display: block; color: var(--accent, #ff6ad9); }",
+  ".logo svg { width: 100%; height: 100%; display: block; color: var(--swarm-cover-accent, #ff6ad9); }",
   ".line {",
   "  position: absolute;",
   "  left: 50%;",
@@ -43,7 +45,7 @@ const CSS = [
   "  height: 2px;",
   "  transform: translateX(-50%);",
   "  border-radius: 2px;",
-  "  background: linear-gradient(90deg, transparent, var(--accent, #ff6ad9), transparent);",
+  "  background: linear-gradient(90deg, transparent, var(--swarm-cover-accent, #ff6ad9), transparent);",
   "  opacity: .5;",
   "  animation: cover-line 1.8s ease-in-out infinite;",
   "}",
@@ -114,17 +116,29 @@ export function createCover(options) {
   let destroyed = false;
   let releaseClip = null;
 
+  host.style.setProperty("--swarm-cover-light", opts.color || "#fef7fb");
+  host.style.setProperty("--swarm-cover-dark", opts.dark || "#1a0f16");
+  host.style.setProperty("--swarm-cover-accent", opts.accent || "#ff6ad9");
   function colors() {
-    const dark =
-      document.documentElement.classList.contains("dark") ||
-      (document.body && document.body.classList.contains("dark"));
-    host.style.setProperty("--bg", dark ? opts.dark || "#1a0f16" : opts.color || "#fef7fb");
-    host.style.setProperty("--accent", opts.accent || "#ff6ad9");
+    for (const el of [document.body, document.documentElement]) {
+      if (!el) continue;
+      const theme = el.dataset.theme || el.dataset.colorMode;
+      const mode = /^(dark|light)$/.test(theme) ? theme :
+        el.classList.contains("dark") ? "dark" : el.classList.contains("light") ? "light" : null;
+      if (mode) { host.dataset.scheme = mode; return; }
+    }
+    const declared = getComputedStyle(document.documentElement).colorScheme;
+    if (declared === "light" || declared === "dark") host.dataset.scheme = declared;
+    else host.removeAttribute("data-scheme"); // CSS follows the live OS preference.
   }
+  const themeChanges = new MutationObserver(colors);
 
   function show(route = false) {
     if (destroyed) return;
     colors();
+    for (const el of [document.documentElement, document.body]) {
+      if (el) themeChanges.observe(el, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-color-mode"] });
+    }
     clearTimeout(hideTimer);
     // Both overlays live at the document root. A new navigation must also
     // cover a previous rebuild that is still running or fading away.
@@ -142,6 +156,7 @@ export function createCover(options) {
     host.style.transition = immediate ? "none" : "opacity .25s ease";
     host.style.opacity = "0";
     const finish = () => {
+      themeChanges.disconnect();
       host.style.display = "none";
       if (releaseClip) { releaseClip(); releaseClip = null; }
     };
@@ -152,6 +167,7 @@ export function createCover(options) {
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    themeChanges.disconnect();
     clearTimeout(hideTimer);
     if (releaseClip) releaseClip();
     host.remove();

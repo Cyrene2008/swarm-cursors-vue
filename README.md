@@ -52,13 +52,13 @@ npm run build
 npm pack
 ```
 
-会得到 `swarm-cursors-vue-1.4.0.tgz`，别人可以：
+会得到 `swarm-cursors-vue-1.4.1.tgz`，别人可以：
 
 ```bash
-npm install ./swarm-cursors-vue-1.4.0.tgz
+npm install ./swarm-cursors-vue-1.4.1.tgz
 ```
 
-维护者使用 [npm 发布指南](./PUBLISHING.md) 将验证过的 tarball 提交到 npm 待审区，由维护者审核后才公开。正式版本可用后，应用可直接运行 `npm install swarm-cursors-vue@1.4.0`。
+维护者使用 [npm 发布指南](./PUBLISHING.md) 将验证过的 tarball 提交到 npm 待审区，由维护者审核后才公开。正式版本可用后，应用可直接运行 `npm install swarm-cursors-vue@1.4.1`。
 
 ### 开发
 
