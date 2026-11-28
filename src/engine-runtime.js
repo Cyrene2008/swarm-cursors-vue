@@ -14,7 +14,9 @@ import { ARROW as ARROW_D } from "./arrow.js";
  *   - a second copy leaves the existing instance alone instead of toggling it
  *   - inline styles go through CSSOM / adoptedStyleSheets, so strict CSP works
  *
- * Original: https://github.com/nitin7213/SWARM_DIVPOINTERS- (MIT)
+ * Sources: Joel Califa's Swarm → DhvanilPatel/swarm-cursors →
+ * nitin7213/SWARM_DIVPOINTERS- → Cyrene2008's Vue adaptation.
+ * The upstream browser engine has no stated general license. See NOTICE.md.
  */
 (() => {
   "use strict";

@@ -4,7 +4,7 @@
 
 ## 1. 固定安装来源
 
-上游 [nitin7213/SWARM_DIVPOINTERS-](https://github.com/nitin7213/SWARM_DIVPOINTERS-) 是 MIT 许可的 Chrome Manifest V3 扩展，原始引擎 © 2026 Nitin Thakur；上游没有 Vue 插件、ESM 库或 npm 包入口。下列安装命令针对 [Cyrene2008/swarm-cursors-vue](https://github.com/Cyrene2008/swarm-cursors-vue)。这个包的 Vue 封装、粉色主题、favicon 封面、陪伴光标、HUD / 音效开关、路由集成和兼容修复 © 2026 Cyrene2008。随项目分发时保留 [LICENSE](./LICENSE) 和 [NOTICE.md](./NOTICE.md)。
+效果来自 Joel Califa 的 Swarm；浏览器扩展来自 Dhvanil Patel，我们在 Nitin Thakur 的 divPointers 改编版上开发了 Vue 封装。下列安装命令针对 [Cyrene2008/swarm-cursors-vue](https://github.com/Cyrene2008/swarm-cursors-vue)。直接来源的 MIT 文件不代表整个引擎获得 MIT 授权；再分发前核对 [NOTICE](./NOTICE.md) 和[上游许可讨论](https://github.com/DhvanilPatel/swarm-cursors/issues/30)。Vue 封装与本项目修改 © 2026 Cyrene2008。保留 [LICENSE](./LICENSE) 和 [NOTICE.md](./NOTICE.md)。
 
 宿主项目需要 Vue 3。Vue Router 示例使用宿主已有的 Vue Router 4；Nuxt 使用自带的 router。包内已包含引擎和类型，从根入口 `swarm-cursors-vue` 导入即可。
 

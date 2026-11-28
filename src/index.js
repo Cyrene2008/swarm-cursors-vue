@@ -1,6 +1,7 @@
 /*!
  * swarm-cursors-vue — a Vue 3 plugin for divPointers
- * https://github.com/nitin7213/SWARM_DIVPOINTERS- (MIT)
+ * Joel Califa's Swarm; browser adaptation by Dhvanil Patel; divPointers
+ * derivative by Nitin Thakur; Vue integration by Cyrene2008. See NOTICE.md.
  *
  * Erase the page, then let a swarm of cursors rebuild it live. The engine is
  * bundled and lazy-loaded; no browser extension and no remote code.
