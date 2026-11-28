@@ -1,0 +1,88 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Checking native control alignment</title>
+<style>
+  body { margin: 20px; font: 17px/1.15 system-ui }
+  section { display: grid; gap: 8px; width: 350px; transform: scale(1.2); transform-origin: top left; }
+  button {
+    width: 230px; height: 48px; background: #e9f2f9; border: 3px solid #889eae;
+    padding: 2px 10px 6px 14px; font: inherit; color: #234; text-align: center;
+  }
+  #native { display:block }
+  #with-icon { display:inline-block; height:56px; }
+  #with-icon svg, #only-icon svg { vertical-align:middle; width:16px; height:16px; margin-right:6px; }
+  #custom { display:flex; align-items:flex-end; justify-content:center; height:64px; }
+  #count { display:block; box-sizing:border-box; width:100px; height:32px; border:0; border-inline:1px solid #457; appearance:textfield; text-align:center; font:inherit; line-height:28px; }
+  input::-webkit-inner-spin-button { appearance:none; }
+</style>
+<section>
+  <button id="native">Native button</button>
+  <button id="with-icon"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="currentColor"/></svg>Icon and label</button>
+  <button id="only-icon" aria-label="Home"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="currentColor"/></svg></button>
+  <button id="custom">Flex aligned to end</button>
+  <input id="count" type="number" value="47">
+</section>
+<script type="module">
+  // Serve the repository over HTTP and open /test/native-controls.browser.html.
+  window.__swarmCursorsTheme = { sound: false };
+  await import("../src/engine-runtime.js");
+  const frame = () => new Promise(requestAnimationFrame);
+  const rect = el => el?.getBoundingClientRect();
+  const range = node => {
+    const w = document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+    let text; while ((text = w.nextNode()) && !text.data.trim()) {}
+    const r = document.createRange(); r.selectNodeContents(text); return r.getBoundingClientRect();
+  };
+  const arr = r => [r.x,r.y,r.width,r.height].map(n => +n.toFixed(2));
+  const difference = (a,b) => arr(a).map((n,i) => +(n-arr(b)[i]).toFixed(2));
+  const runtime = window.__divPointers;
+  let app;
+  try {
+    runtime.start({ quiet: true, route: true, routerManaged: true, viewportOnly: true });
+    const until = performance.now() + 12000;
+    while (!(app = runtime.app)?.engine?.started && performance.now() < until) await frame();
+    app.engine.speed = 3;
+    while (!app.complete && performance.now() < until) await frame();
+    const end = performance.now() + 430;
+    while (performance.now() < end) await frame();
+    if (!app.complete) throw Error("Drawing did not reach completion");
+    const result = {};
+    for (const id of ["native","with-icon","custom","count"]) {
+      const source = document.querySelector("#"+id);
+      const text = source.value || source.textContent.trim();
+      const clone = app.model.items.find(i => i.kind === "text" && i.text === text);
+      if (!clone?.done) throw Error(id+": label did not draw");
+      const live = id === "count" ? null : range(source);
+      const drawn = range(clone.node);
+      result[id] = {
+        live: live && arr(live), drawn: arr(drawn),
+        difference: live && difference(drawn,live),
+        centered: id !== "count" || Math.abs((rect(source).left + rect(source).width/2) - (drawn.left + drawn.width/2)) < .7,
+        inert: clone.node.firstElementChild.inert,
+        lineHeight: getComputedStyle(clone.node.firstElementChild).lineHeight,
+        iconDifference: id === "with-icon" ? difference(rect(clone.node.querySelector("svg")),rect(source.querySelector("svg"))) : null,
+      };
+    }
+    const iconLive = rect(document.querySelector("#only-icon svg"));
+    const vp = app.env.geom();
+    const icon = app.model.items.find(i => i.kind === "image" && Math.abs(i.y + vp.oy - vp.sy - iconLive.top) < 1 && Math.abs(i.x + vp.ox - vp.sx - iconLive.left) < 1);
+    result.iconOnly = { drawn: !!icon?.done, difference: icon?.done ? difference(rect(icon.node),iconLive) : null };
+    result.separators = app.model.items.filter(i => i.kind === "line" && i.stroke === "rgb(68, 85, 119)").map(i => ({ visible: !!i.vis, path: i.node.querySelector("path").getAttribute("d") }));
+    const matches = values => values?.every(n => Math.abs(n) <= .7);
+    const ok = ["native","with-icon","custom"].every(id => matches(result[id].difference))
+      && result.native.inert && result["with-icon"].inert
+      && matches(result["with-icon"].iconDifference)
+      && result.iconOnly.drawn && matches(result.iconOnly.difference)
+      && result.count.centered && result.count.lineHeight === "normal" && result.separators.length === 2 && result.separators.every(i => i.visible && i.path);
+    window.fixture={ok,result};
+    document.title = ok ? "PASS" : "FAIL: native control geometry or missing border";
+  } catch(error) {
+    window.fixture={ok:false, error:error.message};
+    document.title = "FAIL: " + error.message;
+  } finally {
+    runtime.stop(false, true);
+    const report = document.createElement("pre");
+    report.textContent = document.title + "\n" + JSON.stringify(window.fixture, null, 2);
+    document.body.append(report);
+  }
+</script>

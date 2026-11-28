@@ -20,6 +20,7 @@ assert.ok(SwarmCursorsButton, "SwarmCursorsButton is exported");
 // On Node (no window/document) the core must be a safe no-op.
 const core = createSwarmCursors({ auto: true });
 assert.equal(core.getState().pageEnabled, true);
+core.setWorkerPointersHidden(true);
 await core.start();
 assert.equal(core.getState().running, false);
 core.destroy();
