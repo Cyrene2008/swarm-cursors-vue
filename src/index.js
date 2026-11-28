@@ -27,7 +27,7 @@ const SwarmCursors = {
   },
 };
 
-SwarmCursors.version = "1.2.0";
+SwarmCursors.version = "1.3.0";
 
 export default SwarmCursors;
 export { createSwarmCursors, useSwarmCursors, SwarmCursorsTrigger, SwarmCursorsButton, SWARM_CURSORS_KEY };

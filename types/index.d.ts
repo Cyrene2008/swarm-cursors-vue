@@ -45,6 +45,9 @@ export type SwarmCursorsTheme = "dark" | "light" | "pink";
 
 export interface SwarmCursorsRouter {
   afterEach(callback: (...args: any[]) => any): (() => void) | void;
+  beforeEach?(callback: (...args: any[]) => any): (() => void) | void;
+  onError?(callback: (...args: any[]) => any): (() => void) | void;
+  isReady?(): Promise<void>;
 }
 
 export interface SwarmCursorsOptions {
@@ -54,7 +57,7 @@ export interface SwarmCursorsOptions {
   auto?: boolean;
   /** Delay before an automatic start, in ms. Default: 1800. */
   autoDelay?: number;
-  /** Start again after each router navigation (if nothing is running). */
+  /** Start on each confirmed route, replacing an unfinished rebuild. */
   autoOnRoute?: boolean;
   /** Delay after a route change, in ms. Default: 900. */
   routeDelay?: number;

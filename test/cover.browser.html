@@ -1,0 +1,84 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Checking interrupted and delayed covers</title>
+<style>body { margin: 0; background: #00c848; font: 24px system-ui }</style>
+<h1>Initial page</h1>
+<script type="module">
+  // Serve the repository over HTTP and open this fixture with normal motion.
+  // The slow capture uses real timers; the page reports PASS in about 16s.
+  import { createSwarmCursors } from "../src/core.js";
+  const frame = () => new Promise(requestAnimationFrame);
+  const check = (ok, detail) => { if (!ok) throw Error(detail); };
+  const app = () => window.__divPointers?.app;
+  const cover = () => document.querySelector("swarm-cover");
+  const opaque = () => {
+    if (!cover()) return false;
+    const style = getComputedStyle(cover());
+    return style.display !== "none" && style.visibility === "visible" && style.opacity === "1";
+  };
+  async function until(test, timeout, detail) {
+    const end = performance.now() + timeout;
+    while (!test()) {
+      check(performance.now() < end, detail);
+      await frame();
+    }
+  }
+
+  // Vue Router's hook order: beforeEach, then either commit the new view
+  // and call afterEach, or give afterEach the same uncommitted target + failure.
+  let before, after;
+  const currentRoute = { value: { fullPath: "/off", meta: { swarmCursors: false } } };
+  const router = {
+    currentRoute,
+    beforeEach(fn) { before = fn; },
+    afterEach(fn) { after = fn; },
+    isReady: () => Promise.resolve(),
+  };
+  function navigate(name, captureDelay, cancel = false) {
+    const to = { fullPath: "/" + name, meta: { swarmCursors: { captureDelay } } };
+    const from = currentRoute.value;
+    before(to, from);
+    if (!cancel) {
+      currentRoute.value = to;
+      document.querySelector("h1").textContent = name;
+    }
+    after(to, from, cancel ? Error("guard aborted") : undefined);
+  }
+  const core = createSwarmCursors({ router, autoOnRoute: true, routeDelay: 250,
+    autoReveal: false, button: false, companion: false });
+  try {
+    await frame();
+    navigate("Accepted", 1800);
+    navigate("Rejected", 0, true);
+    await frame();
+    check(!app() && document.querySelector("h1").textContent === "Accepted" && opaque(),
+      "A canceled navigation exposed the already confirmed page during routeDelay");
+
+    await until(() => app()?.engine && !app().engine.started, 3000, "Capture did not begin");
+    const escaped = app();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await until(() => !app() && !core.getState().running && getComputedStyle(cover()).display === "none",
+      1800, "Escape stopped the engine but left the cover over the page");
+
+    navigate("Slow", 14500);
+    const t0 = performance.now();
+    let coveredBeyond12s = false;
+    await until(() => {
+      if (app()?.engine?.started) return true;
+      check(opaque(), "The slow destination became visible before its first drawing frame");
+      if (performance.now() - t0 > 12000) coveredBeyond12s = true;
+      return false;
+    }, 25000, "The 14.5s capture never handed off to drawing");
+    check(coveredBeyond12s && escaped.dead && !escaped.engine.started,
+      "The slow wait was skipped or the escaped engine resumed");
+    check(app().model.items.some(i => i.text === "Slow"), "Wrong page was handed to drawing");
+    await until(() => getComputedStyle(cover()).display === "none", 1500,
+      "The slow capture finished but the cover did not yield");
+    document.title = "PASS";
+  } catch (err) {
+    document.title = "FAIL: " + err.message;
+  } finally {
+    core.destroy();
+    document.body.append(document.createTextNode(document.title));
+  }
+</script>

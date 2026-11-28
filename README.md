@@ -1,8 +1,10 @@
 # swarm-cursors-vue
 
-把 [divPointers](https://github.com/nitin7213/SWARM_DIVPOINTERS-) 的“光标 swarm 擦除并重建页面”效果，做成一个可以直接装进 Vue 3 / Nuxt 3 项目的插件。不需要浏览器扩展，也不需要把任何脚本放到 `public/`。
+上游 [nitin7213/SWARM_DIVPOINTERS-](https://github.com/nitin7213/SWARM_DIVPOINTERS-) 是 MIT 许可的 Chrome Manifest V3 扩展，原始 divPointers 引擎 © 2026 Nitin Thakur。上游没有面向 Vue、ESM 或 npm 的包入口。
 
-源码仓库：<https://github.com/Cyrene2008/swarm-cursors-vue>
+本仓库 [Cyrene2008/swarm-cursors-vue](https://github.com/Cyrene2008/swarm-cursors-vue) 将引擎做成无需安装扩展的 Vue 3 / Nuxt 插件。Vue 封装、粉色主题、favicon 封面、陪伴光标、HUD / 音效开关、路由集成和兼容修复 © 2026 Cyrene2008。安装本仓库或本地包；Cloudflare 构建可使用随站点提交的本地包，分发时保留 [LICENSE](./LICENSE) 和 [NOTICE.md](./NOTICE.md)。
+
+要让 Agent 把效果接入另一个站点，请从 [Vue / Nuxt 项目接入指南](./AGENT-INTEGRATION.zh-CN.md) 开始：选择安装来源、注册现有路由器、配置按页行为，再用真实导航验收首屏和切页。
 
 - `app.use(SwarmCursors)` → 全局挂载右下角触发胶囊
 - `auto: true` → 打开页面就自动播放，不用点击
@@ -50,10 +52,10 @@ npm run build
 npm pack
 ```
 
-会得到 `swarm-cursors-vue-1.2.0.tgz`，别人可以：
+会得到 `swarm-cursors-vue-1.3.0.tgz`，别人可以：
 
 ```bash
-npm install ./swarm-cursors-vue-1.2.0.tgz
+npm install ./swarm-cursors-vue-1.3.0.tgz
 ```
 
 如果发布到 npm，把 `package.json` 里的 `name`、`version` 改成自己的，然后 `npm publish`。
@@ -439,6 +441,7 @@ swarm-cursors-vue/
 │  ├─ pill.js           # Shadow DOM 胶囊
 │  ├─ companion.js      # 播放结束后保留的陪伴光标
 │  ├─ cover.js          # 路由切换时的主题遮罩
+│  ├─ persist.js        # 站内切页时为标记的常驻导航留出可交互区域
 │  ├─ composable.js     # useSwarmCursors
 │  ├─ components.js     # SwarmCursorsTrigger / SwarmCursorsButton
 │  ├─ engine-entry.js   # 引擎的懒加载入口
@@ -447,6 +450,7 @@ swarm-cursors-vue/
 ├─ test/smoke.mjs
 ├─ build.mjs
 ├─ CHANGELOG.md
+├─ AGENT-INTEGRATION.zh-CN.md
 ├─ NOTICE.md
 └─ package.json
 ```

@@ -2,16 +2,18 @@
 // It hides the raw new page so the visitor never sees the finished page get
 // erased; the engine captures the page behind it.
 
+import { bindPersistentClip } from "./persist.js";
+
 const CSS = [
   ":host {",
   "  all: initial;",
   "  position: fixed;",
   "  inset: 0;",
-  "  z-index: 2147482500;",
+  "  z-index: 2147483647;",
   "  display: block;",
   "  pointer-events: none;",
   "  opacity: 0;",
-  "  transition: opacity .45s ease;",
+  "  transition: none;",
   "  background: var(--bg, #fef7fb);",
   "}",
   ".glow {",
@@ -108,6 +110,7 @@ export function createCover(options) {
 
   let hideTimer = null;
   let destroyed = false;
+  let releaseClip = null;
 
   function colors() {
     const dark =
@@ -117,32 +120,43 @@ export function createCover(options) {
     host.style.setProperty("--accent", opts.accent || "#ff6ad9");
   }
 
-  function show() {
+  function show(route = false) {
     if (destroyed) return;
     colors();
     clearTimeout(hideTimer);
+    // Both overlays live at the document root. A new navigation must also
+    // cover a previous rebuild that is still running or fading away.
+    if (host !== document.documentElement.lastElementChild) document.documentElement.appendChild(host);
+    if (route && !releaseClip) releaseClip = bindPersistentClip(host);
+    if (!route && releaseClip) { releaseClip(); releaseClip = null; }
+    host.style.transition = "none";
     host.style.display = "block";
     host.style.opacity = "1";
   }
 
-  function hide() {
+  function hide(immediate = false) {
     if (destroyed) return;
     clearTimeout(hideTimer);
+    host.style.transition = immediate ? "none" : "opacity .25s ease";
     host.style.opacity = "0";
-    hideTimer = setTimeout(() => {
-      if (!destroyed) host.style.display = "none";
-    }, 480);
+    const finish = () => {
+      host.style.display = "none";
+      if (releaseClip) { releaseClip(); releaseClip = null; }
+    };
+    if (immediate) finish();
+    else hideTimer = setTimeout(finish, 280);
   }
 
   function destroy() {
     if (destroyed) return;
     destroyed = true;
     clearTimeout(hideTimer);
+    if (releaseClip) releaseClip();
     host.remove();
   }
 
   host.style.display = "none";
-  (document.body || document.documentElement).appendChild(host);
+  document.documentElement.appendChild(host);
 
   return { el: host, show, hide, destroy, colors };
 }

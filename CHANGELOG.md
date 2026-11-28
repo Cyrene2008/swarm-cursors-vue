@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.0
+
+- On Vue Router navigation, keep the favicon cover until the new page starts
+  drawing on its own background. A second navigation cancels the old capture.
+  The overlay, favicon cover, and companion are excluded from capture.
+- Mark shared navigation with `data-swarm-persist` to keep the real controls
+  visible and clickable. Its entire subtree is omitted from route drawings;
+  the first visit and a manual replay still draw the full page.
+- Freeze the working cursors at completion and fade them in place. Preserve
+  legible text in nested gradient headings.
+- Include a Chinese integration guide for Vue Router and Nuxt projects.
+
 ## 1.2.0
 
 - The bottom HUD is hidden by default. A page can enable it with

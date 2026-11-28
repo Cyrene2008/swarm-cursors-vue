@@ -1,6 +1,6 @@
 {
   "name": "swarm-cursors-vue",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Vue 3 plugin that erases a page and lets a swarm of AI cursors rebuild it live. No browser extension required.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -17,6 +17,7 @@
   "files": [
     "dist",
     "README.md",
+    "AGENT-INTEGRATION.zh-CN.md",
     "LICENSE",
     "NOTICE.md",
     "CHANGELOG.md"

@@ -1,3 +1,5 @@
+import { bindPersistentClip, PERSIST_ATTRIBUTE } from "./persist.js";
+
 /*
  * divPointers — npm / Vue build
  *
@@ -136,7 +138,6 @@
   const RULER = 20;
   const MIN_AGENTS = 8;
   const MAX_AGENTS = 48;
-  const FLOCK_AGENTS = 36;
   const INTRO_AGENTS = 18;
   const MAX_ITEMS = 4000;
   const MAX_WORLD_H = 40000;
@@ -262,9 +263,10 @@
 
   // ------------------------------------------------------------------ capture
 
+  const OWN_HOSTS = new Set(["div-pointers", "swarm-cover", "swarm-companion", "swarm-cursors"]);
   const SKIP = new Set([
     "script", "style", "noscript", "template", "head", "meta", "link", "title",
-    "base", "datalist", "area", "map", "source", "track", "param", "div-pointers",
+    "base", "datalist", "area", "map", "source", "track", "param", ...OWN_HOSTS,
   ]);
   const DROP_IN_CLONE = new Set(["script", "style", "noscript", "template", "iframe", "object", "embed", "link", "meta"]);
   const REPLACED = new Set(["img", "svg", "video", "canvas", "iframe", "embed", "object", "picture"]);
@@ -414,6 +416,7 @@
     }
     const isSvg = src instanceof SVGElement;
     let st = styleString(cs, isSvg ? SVG_PROPS : ELEM_PROPS);
+    if (!isSvg && cs.backgroundClip.includes("text")) st = textFillFallback(cs, st);
     if (isSvg && tag === "svg" && !src.ownerSVGElement) {
       dst.setAttribute("width", src.clientWidth || src.getBoundingClientRect().width);
       dst.setAttribute("height", src.clientHeight || src.getBoundingClientRect().height);
@@ -654,6 +657,13 @@
     let portKey = null;
     const html = document.documentElement;
     const body = document.body;
+    // A text leaf normally clones its whole inline subtree. Descend through
+    // ancestors of marked elements instead, so even an inline marker is omitted.
+    const persistBranches = new Set();
+    if (env.route) {
+      for (const el of document.querySelectorAll("[" + PERSIST_ATTRIBUTE + "]"))
+        for (let p = el; p && !persistBranches.has(p); p = p.parentElement) persistBranches.add(p);
+    }
 
     const conv = (r, layer) =>
       layer === "world"
@@ -684,6 +694,7 @@
     }
 
     function allInline(el) {
+      if (persistBranches.has(el)) return false;
       let v = inlineCache.get(el);
       if (v !== undefined) return v;
       v = !el.shadowRoot;
@@ -1164,7 +1175,7 @@
     function walk(el, ctx, parent) {
       if (items.length >= MAX_ITEMS) return;
       const tag = el.localName;
-      if (SKIP.has(tag) || el === env.host) return;
+      if (SKIP.has(tag) || el === env.host || (env.route && el.hasAttribute(PERSIST_ATTRIBUTE))) return;
       const cs = css(el);
       const disp = cs.display;
       if (disp === "none") return;
@@ -1311,7 +1322,7 @@
         }
         let inl = false;
         const nt = n.localName;
-        if (n.shadowRoot || nt === "slot") inl = false;
+        if (persistBranches.has(n) || n.shadowRoot || nt === "slot") inl = false;
         else if (nt === "br" || nt === "wbr") inl = true;
         else if (d === "inline") inl = allInline(n);
         else if (directText && d.startsWith("inline")) inl = true;
@@ -2332,7 +2343,7 @@
       }
       if (E.items) for (const it of E.items) this.renderItem(it);
       this.renderOverlay(E);
-      this.renderCursors(E);
+      if (!E.finished) this.renderCursors(E);
       this.renderRulers(E);
     }
   }
@@ -2360,13 +2371,12 @@
       this.lastScroll = null;
       this.nextId = 0;
       this.spawnCooldown = 0;
-      this.flocking = false;
+      this.finished = false;
       this.lastT = null;
       this.tv = { x: 0, y: 0 };
       this.mouse = null;
       this.retired = 0;
       this.doneCount = 0;
-      this.waitCount = 0;
       const vp = this.vp;
       for (let n = 0; n < INTRO_AGENTS; n++) {
         const side = n % 2 === 0;
@@ -2390,7 +2400,6 @@
       // through before it's willing to call the build complete.
       let preDone = 0;
       for (const t of m.tasks) if (t.state === "done") preDone++;
-      this.waitCount = m.tasks.length - preDone;
       this.doneCount = preDone;
       this.ready = true;
     }
@@ -2548,6 +2557,7 @@
     }
 
     step(dt) {
+      if (this.finished) return;
       dt = Math.min(dt, 0.05);
       this.time += dt;
       const vp = (this.vp = this.view.vp);
@@ -2575,23 +2585,10 @@
         }
       }
 
-      if (!this.flocking && this.started && this.waitCount === 0) {
-        for (const c of this.cursors)
-          if (!c.task && !c.follow) {
-            c.follow = true;
-            c.gen = null;
-            c.leaving = false;
-            c.ov = null;
-            c.shape = "arrow";
-          }
-        if (this.cursors.every((c) => c.follow)) {
-          this.flocking = true;
-          this.endTime = this.time;
-          if (this.onComplete) this.onComplete();
-        }
-      }
-      if (this.flocking) {
-        this.flock(dt);
+      if (this.started && this.doneCount === this.tasks.length) {
+        this.finished = true;
+        this.endTime = this.time;
+        if (this.onComplete) this.onComplete();
         return;
       }
       if (!this.started) {
@@ -2622,7 +2619,6 @@
         if (!t) continue;
         avail.splice(avail.indexOf(t), 1);
         t.state = "active";
-        this.waitCount--;
         c.task = t;
         c.worked = true;
         c.idleFor = 0;
@@ -2674,27 +2670,6 @@
       const t = this.time;
       const vp = this.vp;
       return this.fromViewport(vp.ox + vp.vw * (0.5 + 0.28 * Math.sin(t * 0.37)), vp.oy + vp.vh * (0.5 + 0.25 * Math.sin(t * 0.53 + 1)));
-    }
-
-    flock(dt) {
-      this.spawnCooldown -= dt;
-      if (this.cursors.length < FLOCK_AGENTS && this.spawnCooldown <= 0 && !this.releasing) {
-        const vp = this.vp;
-        const left = Math.random() < 0.5;
-        const p = this.fromViewport(left ? vp.ox - 30 : vp.ox + vp.vw + 30, vp.oy + rand(0.1, 0.9) * vp.vh);
-        const c = this.makeCursor(p.x, p.y);
-        c.follow = true;
-        this.cursors.push(c);
-        this.spawnCooldown = 0.04;
-      }
-      if (this.releasing) {
-        for (const c of [...this.cursors]) {
-          if (!c.gen) c.gen = this.leave(c);
-          if (c.gen.next(dt).done) this.cursors.splice(this.cursors.indexOf(c), 1);
-        }
-        return;
-      }
-      this.follow(dt, this.cursors);
     }
 
     // Boids-ish orbit around a target, ported from the original.
@@ -3969,18 +3944,37 @@
     async run(opts) {
       const quiet = !!(opts && opts.quiet);
       this.env = detectEnv();
+      this.env.route = !!(opts && opts.route);
+      this.routerManaged = !!opts?.routerManaged;
       const shotP = this.loadShot();
       this.view = new View(this.env);
+      if (this.env.route) {
+        this.releasePersistentClip = bindPersistentClip(this.view.host);
+        // The cover owns the first frames. Never fade through the real page
+        // while handing off to the new model, including when cover is disabled.
+        // A site can paint its body with a translucent gradient; give it the
+        // browser's opaque canvas underneath, just as the real page would have.
+        this.view.host.style.setProperty("color-scheme", getComputedStyle(document.documentElement).colorScheme, "important");
+        this.view.host.style.setProperty("background-color", "Canvas", "important");
+        this.view.bg.style.transition = "none";
+        this.view.bg.classList.add("on");
+        if (opts.covered) this.view.host.style.setProperty("visibility", "hidden", "important");
+      }
       this.engine = new Engine(this.view);
       this.sfx = new Sound();
       this.sfx.init();
       this.engine.sfx = this.sfx;
-      this.engine.onStart = () => this.view.intro.classList.add("gone");
+      this.engine.onStart = () => {
+        this.view.intro.classList.add("gone");
+        if (this.env.route) this.view.host.style.removeProperty("visibility");
+        opts?.onDrawing?.();
+      };
       this.engine.onComplete = () => this.onComplete();
       this.bind();
       this.last = performance.now();
       this.raf = requestAnimationFrame((t) => this.frame(t));
       await nextFrame();
+      if (this.dead) return;
       this.renderSoundBtn();
       this.renderCursorStyleBtn();
       this.renderRecordBtn();
@@ -3989,12 +3983,12 @@
       this.renderHudVertical();
       this.positionHud();
       this.bindHudDrag();
-      if (!quiet) this.sfx.intro();
+      if (!quiet && !this.env.route) this.sfx.intro();
       this.view.bg.classList.add("on");
-      if (!quiet) this.view.intro.classList.add("on");
+      if (!quiet && !this.env.route) this.view.intro.classList.add("on");
       this.view.hud.classList.add("on");
       const mark = (k) => (this.timing[k] = Math.round(performance.now() - this.t0));
-      await sleep(quiet ? 60 : 520);
+      if (!this.env.route) await sleep(quiet ? 60 : 520);
       await unhidePage();
       mark("blank");
       if (this.dead) return;
@@ -4015,6 +4009,7 @@
       mark("idle");
       this.view.measure();
       const shot = await shotP;
+      if (this.dead) return;
       if (shot) {
         const g = this.env.geom();
         shot.valid = Math.abs(g.sx - shot.sx) < 1 && Math.abs(g.sy - shot.sy) < 1;
@@ -4029,13 +4024,12 @@
       mark("capture");
       if (this.dead) return;
       this.view.mount(model);
-      // Route changes pass the previous model so unchanged layout (the dock,
-      // nav, footer) carries over; new content is still drawn normally.
+      // Unmarked shared content can still carry over between captures.
       if (opts && opts.prevModel) carryOverUnchanged(model, opts.prevModel);
       this.engine.setModel(model);
       this.model = model;
       mark("mount");
-      if (!quiet) {
+      if (!quiet && !this.env.route) {
         const wait = 1500 - (performance.now() - this.t0);
         if (wait > 0) await sleep(wait);
       }
@@ -4055,9 +4049,11 @@
         await nextFrame();
         await sleep(30);
       }
+      if (this.dead) return;
       env.scrollTo(g.sy, g.sx);
       await nextFrame();
       await sleep(750);
+      if (this.dead) return;
       env.scrollTo(g.sy, g.sx);
       this.view.frozen = null;
     }
@@ -4604,6 +4600,8 @@
       const v = this.view;
       const workers = E.cursors.filter((c) => c.worked).length + E.retired;
       const secs = (E.endTime - E.startTime).toFixed(1);
+      v.cursorsEl.style.transition = "opacity .65s ease";
+      v.cursorsEl.style.opacity = "0";
       v.status.innerHTML = `Rebuilt by <b>${workers}</b> agents in <b>${secs}s</b>`;
       v.barFill.style.width = "100%";
       v.dots.innerHTML = "";
@@ -4614,20 +4612,26 @@
       this.tour = false;
     }
 
-    destroy(reveal) {
+    destroy(reveal, immediate) {
       if (this.recorder && this.recorder.state === "recording") this.stopRecord(true); // closing mid-record still saves the video
       unhidePage();
       if (this.sfx) {
         if (reveal) this.sfx.release();
         this.sfx.close(reveal ? 1.4 : 0.25);
       }
+      const removeHost = () => {
+        this.view.host.remove();
+        this.releasePersistentClip?.();
+      };
       const finish = () => {
         this.dead = true;
         cancelAnimationFrame(this.raf);
         for (const u of this.unbinds || []) u();
-        this.view.host.remove();
+        removeHost();
       };
-      if (reveal) {
+      if (immediate) {
+        finish();
+      } else if (reveal) {
         // Freeze the swarm and fade the overlay. No flocking, no flying to the
         // pointer; the cursors simply disappear with the veil.
         this.dead = true;
@@ -4642,7 +4646,7 @@
         this.dead = true;
         cancelAnimationFrame(this.raf);
         for (const u of this.unbinds || []) u();
-        setTimeout(() => this.view.host.remove(), 260);
+        setTimeout(removeHost, 260);
       }
     }
   }
@@ -4668,15 +4672,25 @@
 
   function start(opts) {
     if (app) return;
-    app = new App();
-    app.run(opts).catch((err) => console.error("[divPointers]", err));
+    const current = app = new App();
+    current.run(opts).catch((err) => {
+      if (app !== current) return;
+      app = null;
+      if (current.view) current.destroy(false, true);
+      else current.dead = true;
+      console.error("[divPointers]", err);
+      opts?.onError?.(err);
+    });
   }
 
-  function stop(reveal) {
+  function stop(reveal, immediate) {
+    clearTimeout(spaRestartTimer);
+    spaRestartTimer = null;
+    pendingSpaRestart = false;
     if (!app) return;
     const a = app;
     app = null;
-    a.destroy(reveal);
+    a.destroy(reveal, immediate);
   }
 
   // `quiet`: see App.run's own comment - an auto-triggered follow-along
@@ -4686,16 +4700,19 @@
     let carried = null;
     if (app) {
       const a = app;
+      if (a.routerManaged) opts = { ...opts, routerManaged: true };
       // Hand the outgoing build's model to the new one so it can carry
       // forward whatever didn't actually change (see carryOverUnchanged) -
       // only worth doing for a quiet, auto-triggered restart; a deliberate
       // Replay should still draw everything fresh.
       if (quiet && a.model) opts = { ...(opts || {}), prevModel: a.model };
+      if (quiet && a.env.route) opts = { ...opts, route: true };
       app = null;
       a.dead = true;
       cancelAnimationFrame(a.raf);
       for (const u of a.unbinds || []) u();
       a.view.host.remove();
+      a.releasePersistentClip?.();
       if (a.sfx) a.sfx.close(0.1);
       // Rebuild from where the first run started so a cached screenshot's
       // crop coordinates still line up - only meaningful for Replay, which
@@ -4776,7 +4793,7 @@
   // a SECOND, separate restart from following too soon after the last one.
   const SPA_RESTART_COOLDOWN_MS = 2500;
   function fireSpaRestart() {
-    if (!app || app.dead) return;
+    if (!app || app.dead || app.routerManaged) return;
     // Typing into a real field is exactly the moment NOT to interrupt with a
     // rebuild: a live search box, an autocomplete dropdown, a comment box
     // with a running character count - any of these can easily add/remove
@@ -4823,7 +4840,7 @@
   const SPA_RESTART_DEBOUNCE_MS = 400;
   const SPA_RESTART_MAX_COALESCE_MS = 1200;
   function scheduleSpaRestart() {
-    if (!app || app.dead) return;
+    if (!app || app.dead || app.routerManaged) return;
     const now = performance.now();
     if (!spaRestartTimer) spaRestartArmedAt = now; // a fresh burst, not a continuation of one
     clearTimeout(spaRestartTimer);
@@ -4899,7 +4916,7 @@
   // unguarded, a real restart's own remount could immediately requeue
   // another one, and so on. None of this is ever real page content, so it's
   // excluded outright rather than counted.
-  const isOurHost = (node) => !!node && node.nodeName === "DIV-POINTERS";
+  const isOurHost = (node) => !!node && OWN_HOSTS.has(node.localName);
   const countElementNodes = (list) => {
     let n = 0;
     for (const node of list) if (node.nodeType === 1 && !isOurHost(node)) n++;
@@ -4930,7 +4947,7 @@
     true
   );
   const spaObserver = new MutationObserver((mutations) => {
-    if (!app || app.dead) return;
+    if (!app || app.dead || app.routerManaged) return;
     const now = performance.now();
     if (now - spaMutationWindowStart > 1000) {
       spaMutationWindowStart = now;

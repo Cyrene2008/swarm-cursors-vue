@@ -1,0 +1,149 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Checking route rebuilds</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Crect width='16' height='16' fill='purple'/%3E%3C/svg%3E">
+<style>
+  body { margin: 0; background: rgb(45, 36, 61); color: white; font: 16px system-ui }
+  nav { position: fixed; inset: 0 auto 0 0; width: 100px; background: rgb(22, 90, 80) }
+  main { margin-left: 100px; padding: 24px }
+</style>
+<nav data-swarm-persist>Persistent rail <b></b></nav>
+<main><h1>Shared heading</h1><p>Disabled start</p></main>
+<script type="module">
+  // Serve the repository over HTTP and open /test/routes.browser.html.
+  // Run it again with the browser's reduced-motion preference enabled.
+  import { createSwarmCursors } from "../src/core.js";
+  const rail = document.querySelector("nav"), page = document.querySelector("main p");
+  const frame = () => new Promise(requestAnimationFrame);
+  const check = (ok, message) => { if (!ok) throw Error(message); };
+  const active = () => window.__divPointers?.app;
+  const cover = () => document.querySelector("swarm-cover");
+  const showing = (el) => el && getComputedStyle(el).display !== "none" &&
+    getComputedStyle(el).visibility === "visible" && Number(getComputedStyle(el).opacity) > 0;
+  async function until(predicate, message) {
+    const limit = performance.now() + 12000;
+    do {
+      const value = predicate();
+      if (value) return value;
+      await frame();
+    } while (performance.now() < limit);
+    throw Error(message);
+  }
+
+  // Minimal router hook contract. The actual DOM commit, URL, capture, engine
+  // and animation all run in this browser. Holding a guard lets us cancel a
+  // navigation or interrupt a capture deterministically.
+  const route = (name) => ({ fullPath: "/" + name, meta: name === "start" ? { swarmCursors: false } : {} });
+  const before = new Set(), after = new Set(), currentRoute = { value: route("start") };
+  const hook = (set) => (fn) => { set.add(fn); return () => set.delete(fn); };
+  const router = { currentRoute, beforeEach: hook(before), afterEach: hook(after), isReady: () => Promise.resolve() };
+  const startNavigation = (name) => {
+    const to = route(name), from = currentRoute.value;
+    for (const fn of before) fn(to, from);
+    return (failure = null) => {
+      if (!failure) {
+        history.pushState({}, "", "#" + name);
+        currentRoute.value = to;
+        rail.querySelector("b").textContent = name;
+        page.textContent = "Destination " + name;
+      }
+      for (const fn of after) fn(to, from, failure);
+    };
+  };
+  const core = createSwarmCursors({ router, autoOnRoute: true, routeDelay: 0, captureDelay: 150,
+    coverColor: "rgb(45, 36, 61)", button: false, companion: false, autoReveal: false });
+  const counts = { frames: 0, covers: 0, drawing: 0 };
+  let sampleError = null, sampler;
+
+  // Hit-test the browser's own composited clip paths. The two overlays
+  // normally ignore input, so opt them into hit testing only for this
+  // synchronous probe; the user-visible style is restored before paint.
+  function sample() {
+    const app = active(), veil = cover(), host = app?.view?.host;
+    const overlays = [veil, host].filter(showing);
+    const saved = overlays.map(el => [el.style.getPropertyValue("pointer-events"), el.style.getPropertyPriority("pointer-events")]);
+    try {
+      overlays.forEach(el => el.style.setProperty("pointer-events", "auto", "important"));
+      check(rail.contains(document.elementFromPoint(15, 20)), "An overlay painted over the live sidebar");
+      const top = document.elementFromPoint(innerWidth - 25, innerHeight - 25);
+      if (top === veil) {
+        const cs = getComputedStyle(veil);
+        check(cs.opacity === "1" || (app?.engine.started && showing(host)), "Cover exposed the raw page");
+        check(cs.backgroundColor === getComputedStyle(document.body).backgroundColor, "Wrong cover background");
+        counts.covers++;
+      } else {
+        check(app?.engine.started && top === host, "The raw destination was exposed before drawing");
+        check(getComputedStyle(app.view.bg).opacity === "1" &&
+          getComputedStyle(app.view.bg).backgroundColor === getComputedStyle(document.body).backgroundColor,
+          "Drawing did not begin on the opaque page background");
+        counts.drawing++;
+      }
+      counts.frames++;
+    } finally {
+      overlays.forEach((el, i) => el.style.setProperty("pointer-events", ...saved[i]));
+    }
+  }
+  function startSampling() {
+    const tick = () => {
+      try { sample(); } catch (err) { sampleError = err; return; }
+      sampler = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+  async function drawn(name) {
+    const app = await until(() => {
+      if (sampleError) throw sampleError;
+      const a = active();
+      return a?.engine?.started && a.model.items.some(i => i.text === "Destination " + name) && a;
+    }, "No drawing for " + name);
+    const items = app.model.items;
+    check(!items.some(i => i.layer === "over" && i.x < 100), "Sidebar or cover was captured as a drawing task");
+    const heading = items.find(i => i.text === "Shared heading");
+    check(heading && !heading.done, "Content that matched the previous page was already drawn");
+    check(app.engine.doneCount < app.engine.tasks.length && !app.complete, "Entire page appeared on the first drawing frame");
+    return app;
+  }
+  try {
+    await frame();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      startNavigation("reduced")();
+      for (let i = 0; i < 5; i++) await frame();
+      check(!active() && !showing(cover()) && page.textContent === "Destination reduced", "Reduced motion started an animation");
+    } else {
+      check(!active()?.model, "Fixture should start without a prior model");
+      const cancel = startNavigation("rejected");
+      sample();
+      cancel(Error("aborted"));
+      check(!showing(cover()) && page.textContent === "Disabled start", "Canceled navigation left a cover or changed content");
+      const first = startNavigation("first");
+      startSampling();
+      first();
+      sample();
+      const a = await drawn("first");
+      const icon = cover().shadowRoot.querySelector(".logo img");
+      check(icon?.complete && icon.naturalWidth > 0, "Favicon never loaded");
+      await until(() => a.engine.doneCount > 0 && !a.complete, "No incremental drawing");
+      startNavigation("second")();
+      check(a.dead, "A running model survived the next route commit");
+      const b = await drawn("second");
+      startNavigation("interrupted")();
+      const interrupted = await until(() => {
+        const a = active();
+        return a && a !== b && !a.engine.started && a;
+      }, "Interruptible capture never started");
+      startNavigation("last")();
+      const last = await drawn("last");
+      check(interrupted.dead && !interrupted.engine.started && active() === last, "Stale capture took over the final route");
+      await until(() => !showing(cover()), "Cover did not yield to the engine");
+      sample();
+      check(!sampleError && counts.covers > 0 && counts.drawing > 0, sampleError?.message || "Missing visual samples");
+    }
+    document.title = "PASS";
+  } catch (err) {
+    document.title = "FAIL: " + err.message;
+  } finally {
+    cancelAnimationFrame(sampler);
+    core.destroy();
+    document.body.append(document.createTextNode(document.title + " " + JSON.stringify(counts)));
+  }
+</script>

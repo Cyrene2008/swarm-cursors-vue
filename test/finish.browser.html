@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Checking the completed rebuild</title>
+<style>
+  .gradient {
+    background: linear-gradient(90deg, pink, purple);
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+</style>
+<h1><span class="gradient">Release notes</span></h1>
+<p>Documents are ready.</p>
+<script type="module">
+  // Serve the repository over HTTP and open /test/finish.browser.html.
+  window.__swarmCursorsTheme = { accent: "#ff6ad9", sound: false };
+  await import("../src/engine-runtime.js");
+  const runtime = window.__divPointers;
+  const frame = () => new Promise(requestAnimationFrame);
+  const check = (ok, detail) => { if (!ok) throw new Error(detail); };
+  try {
+    runtime.start();
+    const app = runtime.app;
+    const deadline = performance.now() + 30000;
+    while (!app.complete && performance.now() < deadline) await frame();
+    check(app.complete && app.engine.doneCount > 0, "Animation did not finish");
+    const heading = app.view.root.querySelector(".it.t .gradient");
+    check(heading && getComputedStyle(heading).webkitTextFillColor === "rgb(255, 106, 217)",
+      "Nested gradient heading lost its visible text fill");
+
+    const layer = app.view.cursorsEl;
+    const positions = () => [...layer.children].map(el => el.style.transform).join("|");
+    const frozen = positions();
+    check(frozen && +getComputedStyle(layer).opacity > 0, "Missing visible cursors at completion");
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 10, clientY: 20 }));
+    const until = performance.now() + 850;
+    while (performance.now() < until) {
+      await frame();
+      check(positions() === frozen, "Cursors moved or new cursors spawned after completion");
+    }
+    check(+getComputedStyle(layer).opacity === 0, "Completed cursors did not fade out");
+    document.title = "PASS";
+  } catch (error) {
+    document.title = "FAIL: " + error.message;
+  } finally {
+    runtime.stop(false);
+    document.body.append(document.createTextNode(document.title));
+  }
+</script>

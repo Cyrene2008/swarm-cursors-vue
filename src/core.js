@@ -247,7 +247,8 @@ export function createSwarmCursors(options) {
   let companion = null;
   let cover = null;
   let coverTimer = null;
-  let coverShownAt = 0;
+  // A confirmed build may still be inside routeDelay, before an engine exists.
+  let committedCover = null;
   let poll = null;
   let showTimer = null;
   let autoTimer = null;
@@ -255,10 +256,13 @@ export function createSwarmCursors(options) {
   let revealScheduled = false;
   let routerOff = null;
   let routerBeforeOff = null;
+  let routerErrorOff = null;
+  let routerAttached = false;
+  let routerEpoch = 0;
+  let pendingRoute = null;
   let destroyed = false;
   let runId = 0;
   let startPromise = null;
-  let lastModel = null;
 
   function snapshot() {
     return { ...state };
@@ -354,22 +358,35 @@ export function createSwarmCursors(options) {
     });
   }
 
-  function showCover() {
+  function showCover(route = false, guard = false) {
     if (opts.cover === false) return;
     ensureCover();
     if (!cover) return;
-    cover.show();
-    coverShownAt = performance.now();
+    cover.show(route);
+    if (!guard) committedCover = { route };
     clearTimeout(coverTimer);
-    // Safety net: a canceled navigation or a failed engine load should never
-    // leave the page behind a veil.
-    coverTimer = setTimeout(hideCover, 12000);
+    if (guard) {
+      // An unresolved guard hasn't changed the page. Return to its real
+      // state, including a previous destination still preparing a capture.
+      coverTimer = setTimeout(restoreCover, 12000);
+    } else {
+      // If an import or capture actually hangs, abandon the build as well.
+      // A late result must never erase an already revealed destination.
+      const delay = Math.max(opts.autoDelay, opts.routeDelay) + pageOpts.captureDelay;
+      coverTimer = setTimeout(() => stop(false), Math.min(2147483647, delay + 30000));
+    }
   }
 
-  function hideCover() {
+  function restoreCover() {
+    if (committedCover) showCover(committedCover.route);
+    else hideCover(true);
+  }
+
+  function hideCover(immediate = false) {
+    committedCover = null;
     clearTimeout(coverTimer);
     coverTimer = null;
-    if (cover) cover.hide();
+    if (cover) cover.hide(immediate);
   }
 
   function applyTheme() {
@@ -415,6 +432,8 @@ export function createSwarmCursors(options) {
     stopPoll();
     setState({ running: false, loading: false });
     if (!wasActive) return;
+    committedCover = null;
+    if (!pendingRoute) hideCover(true);
     clearTimeout(showTimer);
     if (state.pageEnabled) {
       if (pageOpts.companion !== false) ensureCompanion();
@@ -434,19 +453,10 @@ export function createSwarmCursors(options) {
 
   function watch() {
     stopPoll();
-    const startedAt = Date.now();
     poll = setInterval(() => {
       if (destroyed) return;
       const app = window.__divPointers && window.__divPointers.app;
       if (app && !app.dead) {
-        if (app.model) lastModel = app.model;
-        if (
-          app.engine &&
-          app.engine.started &&
-          (!coverShownAt || app.t0 >= coverShownAt - 10)
-        ) {
-          hideCover();
-        }
         if (!state.running) setState({ running: true });
         if (!app.complete && revealScheduled) {
           revealScheduled = false;
@@ -458,19 +468,18 @@ export function createSwarmCursors(options) {
           clearTimeout(revealTimer);
           revealTimer = setTimeout(() => {
             if (destroyed) return;
+            if (pendingRoute) { revealScheduled = false; return; }
             if (window.__divPointers && window.__divPointers.app) stop(true);
           }, opts.autoRevealDelay);
         }
         return;
       }
-      if (Date.now() - startedAt < 1000) return;
       finish();
     }, 320);
   }
 
   function begin(options) {
-    const quiet = !!(options && options.quiet);
-    const prevModel = options && options.prevModel;
+    const route = !!(options && options.route);
     if (destroyed || !state.pageEnabled) return Promise.resolve();
     if (state.running) return Promise.resolve();
     if (state.loading && startPromise) return startPromise;
@@ -481,7 +490,6 @@ export function createSwarmCursors(options) {
     clearTimeout(revealTimer);
     revealScheduled = false;
     applyTheme();
-    if (cover) clearTimeout(coverTimer);
     if (companion) companion.hide();
     ensurePill();
     if (pill) {
@@ -491,24 +499,35 @@ export function createSwarmCursors(options) {
     setState({ loading: true, error: null });
     emit("start", snapshot());
 
+    const onError = (err) => {
+      if (destroyed || id !== runId) return;
+      stopPoll();
+      committedCover = null;
+      if (!pendingRoute) hideCover(true);
+      setState({ running: false, loading: false, error: String((err && err.message) || err) });
+      if (pill) { pillCopy("error"); pill.show(); }
+      emit("error", err);
+    };
     startPromise = loadEngine()
       .then((mod) => {
         if (destroyed || id !== runId) return;
         applyTheme();
-        mod.start({ quiet, prevModel });
+        mod.start({
+          route, covered: !!cover && cover.el.style.opacity === "1",
+          routerManaged: routerAttached,
+          onDrawing() {
+            if (destroyed || id !== runId) return;
+            committedCover = null;
+            if (!pendingRoute) hideCover();
+          },
+          onError,
+        });
         setState({ running: true, loading: false, played: true });
         watch();
       })
       .catch((err) => {
         if (destroyed || id !== runId) return;
-        const message = String((err && err.message) || err);
-        hideCover();
-        setState({ running: false, loading: false, error: message });
-        if (pill) {
-          pillCopy("error");
-          pill.show();
-        }
-        emit("error", err);
+        onError(err);
         throw err;
       })
       .finally(() => {
@@ -528,6 +547,7 @@ export function createSwarmCursors(options) {
     clearTimeout(autoTimer);
     clearTimeout(revealTimer);
     revealScheduled = false;
+    hideCover(true);
     if (engine && engine.isLoaded()) engine.stop(reveal !== false);
     if (!state.running) finish();
   }
@@ -547,13 +567,13 @@ export function createSwarmCursors(options) {
     }, wait);
   }
 
-  function autoAlreadyPlayed(route) {
+  function autoAlreadyPlayed(route, record = true) {
     if (!opts.once) return false;
     const path = route && route.fullPath ? route.fullPath : location.pathname;
     try {
       const key = "swarm-cursors:auto:" + path;
       if (sessionStorage.getItem(key)) return true;
-      sessionStorage.setItem(key, "1");
+      if (record) sessionStorage.setItem(key, "1");
     } catch (_) {}
     return false;
   }
@@ -627,26 +647,41 @@ export function createSwarmCursors(options) {
 
   function applyRoute(route, first) {
     const page = routePageOptions(route);
+    // A confirmed destination supersedes the outgoing import, capture and reveal.
+    if (!first) {
+      runId++;
+      startPromise = null;
+      clearTimeout(autoTimer);
+      clearTimeout(revealTimer);
+      clearTimeout(showTimer);
+      revealScheduled = false;
+      stopPoll();
+      if (engine) engine.stop(false, true);
+      if (state.running || state.loading) {
+        setState({ running: false, loading: false });
+        emit("end", snapshot());
+      }
+    }
     applyPageOptions(page);
-    if (!page.enabled) return;
+    if (!page.enabled) { hideCover(true); return; }
 
     const wantsAuto = opts.autoOnRoute || (first && opts.auto);
     if (!wantsAuto) {
-      hideCover();
+      hideCover(true);
       return;
     }
     if (
       window.matchMedia &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
-      hideCover();
+      hideCover(true);
       if (pill) pill.show();
       return;
     }
 
     if (opts.once && autoAlreadyPlayed(route)) {
       state.played = true;
-      hideCover();
+      hideCover(true);
       if (pill) {
         pillCopy("idle");
         pill.show();
@@ -657,39 +692,55 @@ export function createSwarmCursors(options) {
 
     if (pill) pill.hide();
     if (companion) companion.hide();
-    showCover();
-    const routeOpts =
-      !first && lastModel ? { prevModel: lastModel } : undefined;
-    armAuto(first ? opts.autoDelay : opts.routeDelay, routeOpts);
+    showCover(!first);
+    // Only explicitly persistent UI survives a route. Similar cards and
+    // headings on different pages must still be drawn on the blank canvas.
+    armAuto(first ? opts.autoDelay : opts.routeDelay, { route: !first });
   }
 
   function attachRouter(router) {
     if (!router || typeof router.afterEach !== "function") return function () {};
-    if (routerOff) routerOff();
-    if (routerBeforeOff) routerBeforeOff();
+    detachRouter();
+    routerAttached = true;
+    const epoch = routerEpoch;
+    let initialized = false;
+    const canceled = (to) => {
+      if (to !== pendingRoute) return;
+      pendingRoute = null;
+      restoreCover();
+    };
 
     if (typeof router.beforeEach === "function") {
       routerBeforeOff = router.beforeEach(function (to) {
-        if (destroyed || !opts.autoOnRoute) return;
+        if (destroyed) return;
+        pendingRoute = to;
+        if (!opts.autoOnRoute || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
         const page = routePageOptions(to);
-        if (page.enabled === false) return;
-        showCover();
+        if (page.enabled === false || autoAlreadyPlayed(to, false)) return;
+        showCover(initialized, true);
       });
     }
 
-    routerOff = router.afterEach(function (to) {
-      if (destroyed) return;
-      applyRoute(to, false);
+    routerOff = router.afterEach(function (to, from, failure) {
+      if (destroyed || epoch !== routerEpoch) return;
+      if (failure) { canceled(to); return; }
+      pendingRoute = null;
+      const first = !initialized;
+      initialized = true;
+      applyRoute(to, first);
     });
+    if (typeof router.onError === "function") routerErrorOff = router.onError((err, to) => canceled(to));
 
     if (typeof router.isReady === "function") {
       router.isReady()
         .then(function () {
-          if (destroyed) return;
+          if (destroyed || epoch !== routerEpoch || initialized) return;
+          initialized = true;
           applyRoute(router.currentRoute && router.currentRoute.value, true);
         })
-        .catch(function () {});
+        .catch(function () { if (epoch === routerEpoch && !initialized) hideCover(true); });
     } else {
+      initialized = true;
       applyRoute(router.currentRoute && router.currentRoute.value, true);
     }
 
@@ -697,6 +748,13 @@ export function createSwarmCursors(options) {
   }
 
   function detachRouter() {
+    routerAttached = false;
+    routerEpoch++;
+    pendingRoute = null;
+    if (routerErrorOff) {
+      try { routerErrorOff(); } catch (_) {}
+      routerErrorOff = null;
+    }
     if (routerOff) {
       try {
         routerOff();
@@ -749,7 +807,7 @@ export function createSwarmCursors(options) {
   ensurePill();
   if (!state.pageEnabled && pill) pill.hide();
 
-  if (hasRouter && (opts.auto || opts.autoOnRoute)) {
+  if (hasRouter && (opts.auto || opts.autoOnRoute) && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
     const initial = opts.router.currentRoute && opts.router.currentRoute.value;
     if (!initial || !initial.meta || routePageOptions(initial).enabled !== false) {
       showCover();

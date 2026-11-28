@@ -23,9 +23,9 @@ export function start(opts) {
   if (!a.app) a.start(opts);
 }
 
-export function stop(reveal) {
+export function stop(reveal, immediate) {
   const a = api();
-  if (a && a.app) a.stop(reveal !== false);
+  if (a && a.app) a.stop(reveal !== false, immediate);
 }
 
 export function toggle() {
