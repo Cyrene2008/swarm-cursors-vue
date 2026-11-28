@@ -866,7 +866,15 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       setStyle(root, rootStyle(cs, true));
       const scale = textScale(el) || unitScale;
       const single = r.height < lhPx(cs) * scale[1] * 1.6;
-      if (single) root.style.whiteSpace = "nowrap";
+      if (single) {
+        root.style.whiteSpace = "nowrap";
+        // This block starts at the source text range, not its line box.
+        // Keep a plain one-line run centered in that range without adding
+        // the original leading above it a second time.
+        if (cs.writingMode === "horizontal-tb" && run.every((n) => n.nodeType === 3) && rg.getClientRects().length === 1) {
+          root.style.lineHeight = r.height / scale[1] + "px";
+        }
+      }
       for (const n of run) {
         if (n.nodeType === 3) root.appendChild(document.createTextNode(n.data));
         else root.appendChild(cloneStyled(n));

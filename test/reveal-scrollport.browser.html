@@ -38,6 +38,17 @@
     visibility: hidden;
   }
   .decoy > div { height: 200vh }
+  .run-heading {
+    position: absolute;
+    top: 240px;
+    left: 22px;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font: 700 24px/40px system-ui;
+  }
+  .run-heading svg { display: block }
   td { padding: 7px 10px; background: #e9edfa }
 </style>
 <script type="module">
@@ -49,6 +60,7 @@
   const check = (ok, detail) => { if (!ok) throw new Error(detail); };
   const active = () => window.__divPointers?.app;
   const glyph = "Constellation sentinel";
+  const headingText = "Draw history";
   const paint = "rgb(37, 97, 151)";
   const keys = ["left", "top", "width", "height"];
   const near = (a, b) => Math.abs(a - b) <= 1.25;
@@ -70,13 +82,13 @@
     check(sameRect(drawn, source), label + " differs (drawing/live: " + report + ")");
   }
 
-  function textRect(node) {
+  function textRect(node, value = glyph) {
     // Measuring the wrapper would include the clone's block box. A Range
     // on its actual text node measures the same glyphs as the native row.
     const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
     let text;
-    while ((text = walker.nextNode()) && text.data !== glyph) {}
-    check(text, "No text node for the row sentinel");
+    while ((text = walker.nextNode()) && text.data !== value) {}
+    check(text, "No text node for " + value);
     const range = document.createRange();
     range.selectNodeContents(text);
     return range.getBoundingClientRect();
@@ -211,6 +223,20 @@
     check(text.done && text.vis, "Reveal completed before the visible row was drawn");
     await until(() => !app.view.host.isConnected, "The automatic reveal left the overlay mounted", 3000);
     check(!jumped && panel.scrollTop === scrollTop && row.isConnected, "Reveal changed the native scroll position");
+  });
+
+  await phase("mixed heading line height", {}, async ({ panel }, core) => {
+    const heading = document.createElement("h1");
+    heading.className = "run-heading";
+    heading.innerHTML = '<svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12"/></svg>' + headingText;
+    panel.firstElementChild.append(heading);
+    panel.scrollTop = 50;
+    const app = await capture(core);
+    const text = app.model.items.find(item => item.kind === "text" && item.text === headingText);
+    check(text, "Mixed heading text was not captured");
+    await until(() => text.done && text.node.textContent === headingText && !text.node.classList.contains("settle"),
+      "Mixed heading text did not settle");
+    expectRect("mixed heading text", textRect(text.node, headingText), textRect(heading, headingText));
   });
 
   await phase("hidden overflow decoy", { scaled: false, decoy: true }, async ({ panel }, core) => {
