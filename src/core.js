@@ -541,6 +541,7 @@ export function createSwarmCursors(options) {
         mod.start({
           route, covered: !!cover && cover.el.style.opacity === "1",
           routerManaged: routerAttached || !!options?.playback,
+          viewportOnly: pageOpts.autoReveal && !pageOpts.hud && !options?.playback,
           playback: options?.playback,
           onDrawing() {
             if (destroyed || id !== runId) return;

@@ -633,6 +633,42 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
    * Items live in "world" coords (scroller content space) or, for fixed UI,
    * in screen coords on an "over"/"under" layer.
    */
+  const unitScale = [1, 1];
+  function createScaleReader(css) {
+    const cache = new Map([[document.documentElement, unitScale]]);
+    function scaleOf(el) {
+      if (!el) return unitScale;
+      if (cache.has(el)) return cache.get(el);
+      const cs = css(el);
+      let scale = scaleOf(el.assignedSlot || el.parentElement || el.getRootNode().host);
+      if (scale && cs.display !== "contents" && (cs.display !== "inline" || REPLACED.has(el.localName) || FORMS.has(el.localName))) {
+        if ((cs.rotate && cs.rotate !== "none") || cs.perspective !== "none") scale = null;
+        if (scale && cs.transform !== "none") {
+          const m = new DOMMatrixReadOnly(cs.transform);
+          scale = m.is2D && m.a > 0 && m.d > 0 && Math.abs(m.b) < 1e-6 && Math.abs(m.c) < 1e-6
+            ? [scale[0] * m.a, scale[1] * m.d] : null;
+        }
+        if (scale && cs.scale && cs.scale !== "none") {
+          const [x, y = x, z = 1] = cs.scale.split(/\s+/).map(Number);
+          scale = x > 0 && y > 0 && z === 1 ? [scale[0] * x, scale[1] * y] : null;
+        }
+      }
+      cache.set(el, scale);
+      return scale;
+    }
+    return scaleOf;
+  }
+
+  const screenBounds = () => ({ l: 0, t: 0, r: innerWidth, b: innerHeight });
+  const worldBounds = (vp) => {
+    const port = intersect(screenBounds(), { l: vp.ox, t: vp.oy, r: vp.ox + vp.vw, b: vp.oy + vp.vh });
+    return port && {
+      l: port.l - vp.ox + vp.sx, t: port.t - vp.oy + vp.sy,
+      r: port.r - vp.ox + vp.sx, b: port.b - vp.oy + vp.sy,
+    };
+  };
+  const boxBounds = (b) => ({ l: b.x, t: b.y, r: b.x + b.w, b: b.y + b.h });
+
   function captureModel(env, shot) {
     const { ox, oy, sx, sy, vw, vh } = env.geom();
     const docW = Math.max(env.scrollWidth(), vw);
@@ -651,35 +687,15 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
     };
     const inlineCache = new Map();
     const fullClip = { l: -1e9, t: -1e9, r: 1e9, b: 1e9 };
-    const viewClip = { l: 0, t: 0, r: innerWidth, b: innerHeight };
+    const viewClip = screenBounds();
     const pageBg = env.pageBg;
     const floats = [];
     const bars = [];
+    const anchors = [];
     let portKey = null;
     const html = document.documentElement;
     const body = document.body;
-    const unitScale = [1, 1];
-    const scaleCache = new Map([[html, unitScale]]);
-    function textScale(el) {
-      if (!el) return unitScale;
-      if (scaleCache.has(el)) return scaleCache.get(el);
-      const cs = css(el);
-      let scale = textScale(el.assignedSlot || el.parentElement || el.getRootNode().host);
-      if (scale && cs.display !== "contents" && (cs.display !== "inline" || REPLACED.has(el.localName) || FORMS.has(el.localName))) {
-        if ((cs.rotate && cs.rotate !== "none") || cs.perspective !== "none") scale = null;
-        if (scale && cs.transform !== "none") {
-          const m = new DOMMatrixReadOnly(cs.transform);
-          scale = m.is2D && m.a > 0 && m.d > 0 && Math.abs(m.b) < 1e-6 && Math.abs(m.c) < 1e-6
-            ? [scale[0] * m.a, scale[1] * m.d] : null;
-        }
-        if (scale && cs.scale && cs.scale !== "none") {
-          const [x, y = x, z = 1] = cs.scale.split(/\s+/).map(Number);
-          scale = x > 0 && y > 0 && z === 1 ? [scale[0] * x, scale[1] * y] : null;
-        }
-      }
-      scaleCache.set(el, scale);
-      return scale;
-    }
+    const textScale = createScaleReader(el => css(el));
     // A text leaf normally clones its whole inline subtree. Descend through
     // marked branches to omit persistent UI and capture each live glyph separately.
     const separateBranches = new Set();
@@ -1257,7 +1273,8 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       } else if (pos === "sticky" && layer === "world") {
         // stuck (or sitting exactly where it would stick) at the top of its scroller
         const top = parseFloat(cs.top);
-        if (!isNaN(top) && Math.abs(r.top - oy - top) < 2 && r.height < vh * 0.4) {
+        const [, scaleY] = textScale(el) || unitScale;
+        if (!isNaN(top) && Math.abs(r.top - oy - top * scaleY) < 2 && r.height < vh * 0.4) {
           layer = "over";
           clip = viewClip;
         }
@@ -1286,6 +1303,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         start: items.length, end: items.length, kids: [], box,
       };
       (parent ? parent.kids : roots).push(node);
+      if (emit && el !== html && el !== body && intersect(ltrb(r), viewClip)) anchors.push({ el, box, layer });
 
       if (REPLACED.has(tag) || FORMS.has(tag)) {
         if (emit) {
@@ -1312,10 +1330,11 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         portKey = keyFn();
       }
       else if (el !== html && el !== body && (cs.overflowX !== "visible" || cs.overflowY !== "visible")) {
-        const bl = parseFloat(cs.borderLeftWidth) || 0;
-        const bt = parseFloat(cs.borderTopWidth) || 0;
-        const br = parseFloat(cs.borderRightWidth) || 0;
-        const bb = parseFloat(cs.borderBottomWidth) || 0;
+        const [x, y] = textScale(el) || unitScale;
+        const bl = (parseFloat(cs.borderLeftWidth) || 0) * x;
+        const bt = (parseFloat(cs.borderTopWidth) || 0) * y;
+        const br = (parseFloat(cs.borderRightWidth) || 0) * x;
+        const bb = (parseFloat(cs.borderBottomWidth) || 0) * y;
         kidClip = intersect(clip, { l: r.left + bl, t: r.top + bt, r: r.right - br, b: r.bottom - bb });
         if (!kidClip) {
           node.end = items.length;
@@ -1582,7 +1601,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         if (!covered) backdrops.push({ x: b.r.left, y: b.r.top, w: b.r.width, h: b.r.height, key: b.key, color: pageBg.color });
       }
 
-    return { items, tasks, groups, guides, docW, docH, backdrops, portKey };
+    return { items, tasks, groups, guides, docW, docH, backdrops, portKey, anchors };
   }
 
   // -------------------------------------------------------------- text reveal
@@ -1796,12 +1815,14 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       const all = document.body ? document.body.getElementsByTagName("*") : [];
       for (let i = 0; i < all.length && i < 20000; i++) {
         const el = all[i];
-        if (el.scrollHeight <= el.clientHeight + 40 || el.clientHeight < innerHeight * 0.4) continue;
-        const oy = getComputedStyle(el).overflowY;
-        if (!/(auto|scroll|overlay)/.test(oy)) continue;
+        if (el.scrollHeight <= el.clientHeight + 40) continue;
+        const cs = getComputedStyle(el);
+        if (cs.visibility !== "visible" || !/(auto|scroll|overlay)/.test(cs.overflowY)) continue;
         const r = el.getBoundingClientRect();
-        const area = r.width * r.height;
-        if (area > bestArea && r.width > innerWidth * 0.35) {
+        const w = Math.min(r.right, innerWidth) - Math.max(0, r.left);
+        const h = Math.min(r.bottom, innerHeight) - Math.max(0, r.top);
+        const area = w * h;
+        if (area > bestArea && w > innerWidth * 0.35 && h >= innerHeight * 0.4) {
           best = el;
           bestArea = area;
         }
@@ -1811,11 +1832,15 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         isRoot = false;
       }
     }
+    let [scaleX, scaleY] = unitScale;
+    const readScale = () => { if (!isRoot) [scaleX, scaleY] = createScaleReader(el => getComputedStyle(el))(scroller) || unitScale; };
+    readScale();
     const env = {
       scroller,
       isRoot,
       host: null,
       pageBg: pageBackground(),
+      readScale,
       geom() {
         if (isRoot) {
           return {
@@ -1829,25 +1854,25 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         }
         const r = scroller.getBoundingClientRect();
         return {
-          ox: r.left + scroller.clientLeft,
-          oy: r.top + scroller.clientTop,
-          sx: scroller.scrollLeft,
-          sy: scroller.scrollTop,
-          vw: scroller.clientWidth,
-          vh: scroller.clientHeight,
+          ox: r.left + scroller.clientLeft * scaleX,
+          oy: r.top + scroller.clientTop * scaleY,
+          sx: scroller.scrollLeft * scaleX,
+          sy: scroller.scrollTop * scaleY,
+          vw: scroller.clientWidth * scaleX,
+          vh: scroller.clientHeight * scaleY,
         };
       },
-      scrollHeight: () => (isRoot ? Math.max(se.scrollHeight, document.body ? document.body.scrollHeight : 0) : scroller.scrollHeight),
-      scrollWidth: () => (isRoot ? se.scrollWidth : scroller.scrollWidth),
+      scrollHeight: () => (isRoot ? Math.max(se.scrollHeight, document.body ? document.body.scrollHeight : 0) : scroller.scrollHeight * scaleY),
+      scrollWidth: () => (isRoot ? se.scrollWidth : scroller.scrollWidth * scaleX),
       scrollTo(y, x) {
-        const opts = { top: y, behavior: "instant" };
-        if (x != null) opts.left = x;
+        const opts = { top: y / scaleY, behavior: "instant" };
+        if (x != null) opts.left = x / scaleX;
         if (isRoot) window.scrollTo(opts);
         else scroller.scrollTo(opts);
       },
       scrollBy(dy) {
         if (isRoot) window.scrollBy({ top: dy, behavior: "instant" });
-        else scroller.scrollBy({ top: dy, behavior: "instant" });
+        else scroller.scrollBy({ top: dy / scaleY, behavior: "instant" });
       },
     };
     return env;
@@ -1988,6 +2013,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
     }
 
     measure() {
+      this.env.readScale();
       this.W = innerWidth;
       this.H = innerHeight;
       this.g = this.env.geom();
@@ -2415,8 +2441,9 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
   // ----------------------------------------------------------------- engine
 
   class Engine {
-    constructor(view) {
+    constructor(view, viewportOnly) {
       this.view = view;
+      this.viewportOnly = viewportOnly;
       this.vp = view.vp;
       this.items = null;
       this.tasks = [];
@@ -2456,6 +2483,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       this.tasks = m.tasks;
       this.groups = m.groups;
       this.guides = m.guides;
+      this.viewportWork = null;
       this.guideDeps = new Map(m.guides.map((g) => [g, g.deps || []]));
       // A carried-over restart (see carryOverUnchanged) can hand this a model
       // whose unchanged items' tasks are already marked "done" before a
@@ -2581,9 +2609,10 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
 
     available() {
       const out = [];
-      for (const t of this.tasks) {
+      const work = this.workInViewport();
+      for (const t of work || this.tasks) {
         if (t.state !== "wait") continue;
-        if (t.layer === "world" && t.gate > this.frontier) continue;
+        if (!work && t.layer === "world" && t.gate > this.frontier) continue;
         let ok = true;
         for (const d of t.deps)
           if (d.state !== "done") {
@@ -2593,6 +2622,29 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         if (ok) out.push(t);
       }
       return out;
+    }
+
+    workInViewport() {
+      if (!this.viewportOnly || !this.items) return null;
+      const vp = this.vp;
+      const key = [vp.ox, vp.oy, vp.sx, vp.sy, vp.vw, vp.vh, innerWidth, innerHeight].join("/");
+      if (this.viewportWork?.key === key) return this.viewportWork.tasks;
+      const world = worldBounds(vp), screen = screenBounds();
+      const tasks = new Set();
+      const requireTask = (task) => {
+        if (tasks.has(task)) return;
+        tasks.add(task);
+        for (const dep of task.deps) requireTask(dep);
+      };
+      for (const it of this.items) {
+        if (!it.final) continue;
+        const viewport = it.layer === "world" ? world : screen;
+        const painted = boxBounds(it.kind === "text" ? it.tb : it);
+        const clipped = it.clip ? intersect(painted, it.clip) : painted;
+        if (viewport && clipped && intersect(clipped, viewport)) for (const t of it.final) requireTask(t);
+      }
+      this.viewportWork = { key, tasks };
+      return tasks;
     }
 
     pick(c, list) {
@@ -2616,7 +2668,8 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
     // work that's unlocked but unfinished (things past the frontier need scrolling, not waiting)
     backlog() {
       let n = 0;
-      for (const t of this.tasks) if (t.state !== "done" && (t.layer !== "world" || t.gate <= this.frontier)) n++;
+      const work = this.workInViewport();
+      for (const t of work || this.tasks) if (t.state !== "done" && (work || t.layer !== "world" || t.gate <= this.frontier)) n++;
       return n;
     }
 
@@ -2649,7 +2702,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         }
       }
 
-      if (this.started && this.doneCount === this.tasks.length) {
+      if (this.started && (this.viewportOnly ? this.backlog() === 0 : this.doneCount === this.tasks.length)) {
         this.finished = true;
         this.endTime = this.time;
         if (this.onComplete) this.onComplete();
@@ -4010,6 +4063,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
     // new content" as fast as a real capture allows.
     async run(opts) {
       const quiet = !!(opts && opts.quiet);
+      this.viewportOnly = !!opts?.viewportOnly;
       this.env = detectEnv();
       this.env.route = !!(opts && opts.route);
       this.routerManaged = !!opts?.routerManaged;
@@ -4027,7 +4081,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         this.view.bg.classList.add("on");
         if (opts.covered) this.view.host.style.setProperty("visibility", "hidden", "important");
       }
-      this.engine = new Engine(this.view);
+      this.engine = new Engine(this.view, this.viewportOnly);
       this.sfx = new Sound(opts?.playback);
       this.sfx.init();
       this.engine.sfx = this.sfx;
@@ -4062,7 +4116,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       const extra = quiet ? 0 : Math.max(0, Number(THEME.captureDelay) || 0);
       if (extra) await sleep(extra);
       if (this.dead) return;
-      if (!quiet && !opts?.playback) await this.scan();
+      if (!quiet && !opts?.playback && !this.viewportOnly) await this.scan();
       mark("scan");
       if (this.dead) return;
       try {
@@ -4095,6 +4149,7 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       if (opts && opts.prevModel) carryOverUnchanged(model, opts.prevModel);
       this.engine.setModel(model);
       this.model = model;
+      this.watchLiveRegions();
       mark("mount");
       if (!quiet && !this.env.route) {
         const wait = 1500 - (performance.now() - this.t0);
@@ -4102,6 +4157,48 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       }
       if (this.dead) return;
       this.engine.start();
+    }
+
+    watchLiveRegions() {
+      const regions = document.querySelectorAll("[data-swarm-live-region]");
+      if (!regions.length) return;
+      this.liveObserver = new MutationObserver((mutations) => {
+        if (!mutations.some(({ target }) => {
+          const el = target.nodeType === 1 ? target : target.parentElement;
+          return el && !el.closest("[data-swarm-glyph]");
+        })) return;
+        // Structural updates belong to the live page. Keep the app responsive
+        // and avoid crossing from a stale picture to a different layout.
+        this.handoff();
+      });
+      for (const region of regions) this.liveObserver.observe(region, {
+        subtree: true, childList: true, characterData: true, attributes: true,
+        attributeFilter: ["class", "hidden", "open", "style", "aria-hidden"],
+      });
+    }
+
+    handoff() {
+      if (app === this) stop(false, true);
+      else this.finishFade?.();
+    }
+
+    layoutMatches() {
+      if (!this.model?.anchors || !this.view.host.isConnected) return true;
+      const vp = this.view.vp;
+      const world = worldBounds(vp);
+      let checked = 0;
+      for (const { el, box, layer } of this.model.anchors) {
+        if (layer === "world" && (!world || !intersect(boxBounds(box), world))) continue;
+        const r = el.getBoundingClientRect();
+        const x = box.x + (layer === "world" ? vp.ox - vp.sx : 0);
+        const y = box.y + (layer === "world" ? vp.oy - vp.sy : 0);
+        if (!el.isConnected || Math.max(
+          Math.abs(x - r.left), Math.abs(y - r.top),
+          Math.abs(box.w - r.width), Math.abs(box.h - r.height),
+        ) > 2) return false;
+        if (++checked === 256) break;
+      }
+      return true;
     }
 
     async scan() {
@@ -4135,10 +4232,19 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       // listeners on an ancestor still see it on the way down) — not just the
       // one main scroller the capture step tracks, now that other containers
       // (a sidebar, an inner panel) are free to scroll natively too.
-      on(document, "scroll", () => {
+      on(document, "scroll", (event) => {
+        const primary = event.target === this.env.scroller || (this.env.isRoot && event.target === document);
+        if (this.model && this.viewportOnly && ((this.complete && primary) ||
+            (!primary && event.target?.closest?.("[data-swarm-live-region]")))) {
+          this.handoff();
+          return;
+        }
         if (!this.view.frozen) this.view.syncWorld();
       }, { passive: true, capture: true });
-      on(window, "resize", () => this.view.measure());
+      on(window, "resize", () => {
+        if (this.model && this.viewportOnly) this.handoff();
+        else this.view.measure();
+      });
       on(window, "wheel", () => {
         if (this.engine.ready) this.engine.start();
       }, { passive: true });
@@ -4680,6 +4786,10 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
     }
 
     destroy(reveal, immediate) {
+      if (reveal && !immediate) {
+        this.view.syncWorld();
+        if (!this.layoutMatches()) immediate = true;
+      }
       if (this.recorder && this.recorder.state === "recording") this.stopRecord(true); // closing mid-record still saves the video
       unhidePage();
       if (this.sfx) {
@@ -4688,10 +4798,12 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       }
       const removeHost = () => {
         this.view.glyphObserver?.disconnect();
+        this.liveObserver?.disconnect();
         this.view.host.remove();
         this.releasePersistentClip?.();
       };
       const finish = () => {
+        this.finishFade = null;
         this.dead = true;
         cancelAnimationFrame(this.raf);
         for (const u of this.unbinds || []) u();
@@ -4707,7 +4819,8 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
         this.view.hud.classList.remove("on");
         this.view.host.style.setProperty("transition", "opacity .65s ease", "important");
         this.view.host.style.setProperty("opacity", "0", "important");
-        setTimeout(finish, 800);
+        this.finishFade = finish;
+        setTimeout(() => this.finishFade?.(), 800);
       } else {
         this.view.host.style.setProperty("transition", "opacity .25s ease", "important");
         this.view.host.style.setProperty("opacity", "0", "important");
@@ -4779,6 +4892,8 @@ import { ARROW as ARROW_D, arrowArtwork } from "./arrow.js";
       a.dead = true;
       cancelAnimationFrame(a.raf);
       for (const u of a.unbinds || []) u();
+      a.view.glyphObserver?.disconnect();
+      a.liveObserver?.disconnect();
       a.view.host.remove();
       a.releasePersistentClip?.();
       if (a.sfx) a.sfx.close(0.1);

@@ -1,0 +1,246 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checking reveal geometry and completion</title>
+<style>
+  html, body { margin: 0; overflow: hidden; font: 17px/24px system-ui }
+  .shell {
+    position: fixed;
+    top: 24px;
+    left: 24px;
+    transform: scale(1.25);
+    transform-origin: top left;
+  }
+  .panel {
+    box-sizing: border-box;
+    width: min(540px, calc((100vw - 48px) / 1.25));
+    height: calc(75vh / 1.25);
+    overflow: auto;
+    overflow-anchor: none;
+    border: 4px solid #d4d9eb;
+    background: #f3f6fe;
+  }
+  .contents { position: relative; padding: 900px 22px 22px }
+  .row {
+    position: absolute;
+    top: 184px;
+    left: 22px;
+    box-sizing: border-box;
+    width: min(360px, calc(100% - 44px));
+    padding: 8px 14px;
+    color: #fff;
+    background: rgb(37, 97, 151);
+  }
+  .decoy {
+    position: fixed;
+    inset: 0;
+    overflow: auto;
+    visibility: hidden;
+  }
+  .decoy > div { height: 200vh }
+  td { padding: 7px 10px; background: #e9edfa }
+</style>
+<script type="module">
+  // Serve the repository over HTTP and open /test/reveal-scrollport.browser.html.
+  import { createSwarmCursors } from "../src/core.js";
+
+  const checks = [];
+  const frame = () => new Promise(requestAnimationFrame);
+  const check = (ok, detail) => { if (!ok) throw new Error(detail); };
+  const active = () => window.__divPointers?.app;
+  const glyph = "Constellation sentinel";
+  const paint = "rgb(37, 97, 151)";
+  const keys = ["left", "top", "width", "height"];
+  const near = (a, b) => Math.abs(a - b) <= 1.25;
+  const sameRect = (a, b) => keys.every(key => near(a[key], b[key]));
+
+  async function until(read, message, timeout = 15000) {
+    const deadline = performance.now() + timeout;
+    for (;;) {
+      const result = read();
+      if (result) return result;
+      check(performance.now() < deadline, message);
+      await frame();
+    }
+  }
+
+  function expectRect(label, drawn, source) {
+    const report = keys.map(key => key + " " + drawn[key].toFixed(2) + "/" + source[key].toFixed(2)).join(", ");
+    checks.push(label + ": " + report);
+    check(sameRect(drawn, source), label + " differs (drawing/live: " + report + ")");
+  }
+
+  function textRect(node) {
+    // Measuring the wrapper would include the clone's block box. A Range
+    // on its actual text node measures the same glyphs as the native row.
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    let text;
+    while ((text = walker.nextNode()) && text.data !== glyph) {}
+    check(text, "No text node for the row sentinel");
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    return range.getBoundingClientRect();
+  }
+
+  function scrollport(panel) {
+    const rect = panel.getBoundingClientRect();
+    const sx = rect.width / panel.offsetWidth;
+    const sy = rect.height / panel.offsetHeight;
+    return {
+      left: rect.left + panel.clientLeft * sx,
+      top: rect.top + panel.clientTop * sy,
+      width: panel.clientWidth * sx,
+      height: panel.clientHeight * sy,
+    };
+  }
+
+  function setup({ scaled = true, decoy = false } = {}) {
+    const shell = document.createElement("div");
+    shell.className = "shell";
+    if (!scaled) shell.style.transform = "none";
+    shell.innerHTML = '<main class="panel" data-swarm-pageview><div class="contents"><div class="row">' +
+      glyph + '</div><table><tbody>' +
+      Array.from({ length: 64 }, (_, i) => '<tr><td>Offscreen roster entry ' + (i + 1) + '</td></tr>').join("") +
+      '</tbody></table></div></main>';
+    const hidden = document.createElement("div");
+    hidden.className = "decoy";
+    hidden.append(document.createElement("div"));
+    if (decoy) document.body.append(hidden);
+    document.body.append(shell);
+    return {
+      panel: shell.querySelector(".panel"), row: shell.querySelector(".row"), table: shell.querySelector("table"),
+      remove() { shell.remove(); hidden.remove(); },
+    };
+  }
+
+  function cloneItems(app) {
+    return {
+      text: app.model.items.find(item => item.kind === "text" && item.text === glyph),
+      paint: app.model.items.find(item => item.kind === "rect" && item.css?.includes("background-color:" + paint + ";")),
+    };
+  }
+
+  async function painted(app) {
+    const items = cloneItems(app);
+    check(items.text && items.paint, "Visible row was not captured");
+    await until(() => items.text.done && items.paint.done && items.text.node.textContent === glyph,
+      "Visible row did not finish drawing");
+    // Let the settling transition end before measuring the actual clone DOM.
+    await until(() => Object.values(items).every(item => !item.node.classList.contains("settle")),
+      "Visible row did not settle", 2000);
+    return items;
+  }
+
+  async function phase(label, options, run) {
+    const fixture = setup(options);
+    const core = createSwarmCursors({
+      auto: false, autoOnRoute: !!options.autoReveal, once: false, routeDelay: 0,
+      button: false, companion: false, sound: false, hud: false,
+      captureDelay: 0, autoRevealDelay: 200, autoReveal: !!options.autoReveal,
+    });
+    try {
+      await run(fixture, core);
+      checks.push(label + ": PASS");
+    } catch (error) {
+      failures.push(label + ": " + error.message);
+    } finally {
+      window.__divPointers?.stop(false, true);
+      core.destroy();
+      fixture.remove();
+    }
+  }
+
+  async function capture(core) {
+    await core.replay();
+    return until(() => active()?.model && active(), "No drawing was captured");
+  }
+
+  function captureRoute(core) {
+    const from = { fullPath: "/before", meta: { swarmCursors: false } };
+    const to = { fullPath: "/roster", meta: {} };
+    let after;
+    core.attachRouter({ currentRoute: { value: from }, afterEach(handler) { after = handler; } });
+    after(to, from);
+    return until(() => active()?.model && active(), "No automatic route drawing was captured");
+  }
+
+  const failures = [];
+  await phase("scaled scrollport", {}, async ({ panel, row }, core) => {
+    panel.scrollTop = 50;
+    const app = await capture(core);
+    check(app.env.scroller === panel, "Did not capture the inner scroll panel");
+    const items = await painted(app);
+    const measurements = [];
+    function sample(label) {
+      const port = app.view.port.getBoundingClientRect();
+      const livePort = scrollport(panel);
+      const liveRow = row.getBoundingClientRect();
+      check(liveRow.top >= livePort.top && liveRow.bottom <= livePort.top + livePort.height,
+        "Test row must be inside the native scrollport");
+      measurements.push(
+        [label + " clip", port, livePort],
+        [label + " row", items.paint.node.getBoundingClientRect(), liveRow],
+        [label + " text", textRect(items.text.node), textRect(row)],
+      );
+    }
+    sample("initial");
+    panel.scrollTop = 130;
+    await frame();
+    await frame();
+    check(panel.scrollTop === 130, "Native scrollTop did not change");
+    sample("after scroll");
+    const mismatches = [];
+    for (const measurement of measurements) {
+      try { expectRect(...measurement); } catch (error) { mismatches.push(error.message); }
+    }
+    check(!mismatches.length, mismatches.join("; "));
+  });
+
+  await phase("automatic completion", { scaled: false, autoReveal: true }, async ({ panel, row, table }, core) => {
+    panel.scrollTop = 50;
+    const scrollTop = panel.scrollTop;
+    let jumped = false;
+    panel.addEventListener("scroll", () => { if (panel.scrollTop !== scrollTop) jumped = true; });
+    const boundary = scrollport(panel);
+    check(table.getBoundingClientRect().top > boundary.top + boundary.height,
+      "The long roster must start below the native scrollport");
+    const app = await captureRoute(core);
+    const { text } = cloneItems(app);
+    check(app.env.scroller === panel && text, "Visible row was not captured from the scrollport");
+    await until(() => app.complete, "Reveal waits for unreachable rows");
+    check(text.done && text.vis, "Reveal completed before the visible row was drawn");
+    await until(() => !app.view.host.isConnected, "The automatic reveal left the overlay mounted", 3000);
+    check(!jumped && panel.scrollTop === scrollTop && row.isConnected, "Reveal changed the native scroll position");
+  });
+
+  await phase("hidden overflow decoy", { scaled: false, decoy: true }, async ({ panel }, core) => {
+    const app = await capture(core);
+    check(app.env.scroller === panel && cloneItems(app).text,
+      "An invisible scrollable element stole the drawing viewport");
+  });
+
+  await phase("late layout handoff", { scaled: false }, async ({ row }, core) => {
+    const app = await capture(core);
+    const items = await painted(app);
+    row.style.top = "212px";
+    core.stop(true);
+    let measured = false;
+    await until(() => {
+      const host = app.view.host;
+      if (!host.isConnected) return true;
+      if (+getComputedStyle(host).opacity > 0.05 && +getComputedStyle(items.paint.node).opacity > 0.05 &&
+          items.paint.node.getClientRects().length) {
+        const drawn = items.paint.node.getBoundingClientRect();
+        const live = row.getBoundingClientRect();
+        if (!measured || !sameRect(drawn, live)) expectRect("handoff row", drawn, live);
+        measured = true;
+      }
+      return false;
+    }, "Overlay did not leave after handoff", 3000);
+  });
+
+  document.title = failures.length ? "FAIL: " + failures.join(" | ") : "PASS";
+  const report = document.createElement("pre");
+  report.textContent = [document.title, ...checks].join("\n");
+  document.body.append(report);
+</script>

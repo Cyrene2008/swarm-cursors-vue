@@ -153,6 +153,8 @@ const { toggle, running, loading, pageEnabled } = useSwarmCursors()
 
 所有宽度都需要按正文居中时，直接写 `<main data-swarm-pageview>`。没有标记、或标记元素被隐藏时，切页封面仍以视口为中心。首次进入和刷新也使用视口中心，并在首次重建中绘制 Dock。
 
+隐藏 HUD 且开启 `autoReveal` 时，播放只等待可视区完成，不会为捕获长列表主动滚动。对于可能在绘制期间换行、插入记录或生成结果的区域，在不会被替换的局部容器上加 `data-swarm-live-region`。区域内容发生变化时，立即显示真实页面。`data-swarm-glyph` 仍用于持续绘制时钟一类的单字符更新。
+
 ## 5. 在真实页面验收
 
 1. 用宿主原有命令构建并启动预览，确认浏览器没有引擎 chunk 404 或水合错误。直接打开一个启用页和一个禁用页，再分别刷新。站点应声明可访问的 `<link rel="icon" href="…">`；未声明时插件会尝试同源 `/favicon.ico`，图片加载失败时显示爱心。
