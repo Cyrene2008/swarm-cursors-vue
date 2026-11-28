@@ -51,7 +51,8 @@
     };
   };
   const core = createSwarmCursors({ router, autoOnRoute: true, routeDelay: 0, captureDelay: 150,
-    coverColor: "rgb(45, 36, 61)", button: false, companion: false, autoReveal: false });
+    coverColor: "rgb(45, 36, 61)", coverColorDark: "rgb(45, 36, 61)",
+    button: false, companion: false, autoReveal: false });
   const counts = { frames: 0, covers: 0, drawing: 0 };
   let sampleError = null, sampler;
 
