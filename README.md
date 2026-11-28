@@ -286,6 +286,10 @@ const { start, stop, toggle, running, loading, loaded, error } = useSwarmCursors
 
 ## 实时数字和指针样式
 
+对于有折叠菜单、手风琴或列表操作的页面，可以在安装插件时开启 `liveInteractions: true`。绘制尚未结束时，访客展开菜单会让新增内容加入当前绘制，收起则移除它；正文不从头再画。动画结束后继续使用真实界面，打开先前没画过的菜单也不会重新播放。
+
+持久导航应只标记始终可见的部分。例如，窄屏在固定的顶栏上标记 `data-swarm-persist`，把可开关的菜单面板留在绘制区域。按钮照常维护 `aria-expanded` 和 `aria-controls`，指针库不替应用执行点击。
+
 给单个数字或冒号的纯文本元素添加 `data-swarm-glyph`。画面会照常逐字绘制，字符出现后跟随原元素的文本更新；未绘制的字符不会提前露出。用稳定的 Vue key，保持每个元素只包含一个 ASCII 数字或冒号。给数字固定宽度可以避免随数字变化而移动。
 
 列表或结果区可能整体更新时，把 `data-swarm-live-region` 加在其稳定的容器上。结构或文本变化会立即把画面交还给真实页面，避免旧内容盖住新结果；该区域内已标记的单字符仍由 `data-swarm-glyph` 实时绘制。
@@ -332,6 +336,7 @@ div-pointers::part(worker-pointers) { display: none; }
 | `hideWorkerPointers` | boolean | `false` | 隐藏绘制指针，保留描边、标记和用户指针 |
 | `autoReveal` | boolean | `true` | 播放完成后自动淡回真实页面；`hud: true` 时默认 false |
 | `drawScope` | `'viewport' \| 'scroll'` | 随 HUD 和 autoReveal | 画当前视口，或随访客滚动重建整页。两者都不主动滚动，是否自动退出由 autoReveal 决定 |
+| `liveInteractions` | boolean | `false` | 绘制中同步用户展开、收起或改变的内容，结束后不自动重播 |
 | `autoRevealDelay` | number | `1600` | 自动 reveal 延迟（ms） |
 | `captureDelay` | number | `0` | 遮罩后等待动态内容加载再捕获（ms） |
 | `cover` | boolean | `true` | 路由切换时显示主题遮罩，避免先显示完整新页面 |

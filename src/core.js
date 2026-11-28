@@ -86,6 +86,7 @@ function resolveOptions(options) {
     companion: o.companion !== false,
     companionMode: o.companionMode === "replace" ? "replace" : "follow",
     hideWorkerPointers: o.hideWorkerPointers === true,
+    liveInteractions: o.liveInteractions === true,
     drawScope: drawScope(o.drawScope),
     autoReveal: o.autoReveal !== false,
     autoRevealDelay: Math.max(
@@ -552,6 +553,7 @@ export function createSwarmCursors(options) {
         mod.start({
           route, covered: !!cover && cover.el.style.opacity === "1",
           hideWorkerPointers: opts.hideWorkerPointers,
+          liveInteractions: opts.liveInteractions,
           routerManaged: routerAttached || !!options?.playback,
           viewportOnly: pageOpts.autoReveal && !pageOpts.hud && !options?.playback,
           drawScope: options?.playback ? undefined : pageOpts.drawScope,

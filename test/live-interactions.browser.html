@@ -1,0 +1,125 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Checking live menu drawing</title>
+<style>
+  body { margin: 0; color: #182433; background: #f7f9fb; font: 17px/1.5 system-ui }
+  header { position: fixed; z-index: 2; top: 0; left: 0; right: 0; padding: 10px; background: #e2eaf1 }
+  button { padding: 6px 12px }
+  aside { position: fixed; z-index: 3; top: 60px; left: 12px; padding: 14px; background: #19c477 }
+  aside p { margin: 6px }
+  main { padding: 78px 20px 20px }
+  section { margin: 110vh 0 0; padding: 18px; background: #eef1f9 }
+</style>
+<header><button id="toggle" aria-controls="menu" aria-expanded="false">Menu</button></header>
+<aside id="menu" hidden><p>First live command</p><p>Last live command</p></aside>
+<main><h1>Keep this drawing</h1><p>This paragraph is already painted.</p>
+  <section>Below the first screen</section><section>Bottom of the page</section>
+</main>
+<script type="module">
+  import { createSwarmCursors } from "../src/core.js";
+  // Serve over HTTP. Follow the input prompts in the title, or supply a driver:
+  // window.testLiveInput(key) activates #toggle using real click/tap, Enter or Space.
+  // Synthetic dispatchEvent()/element.click() is intentionally not a replacement.
+  const menu = document.querySelector("#menu"), toggle = document.querySelector("#toggle");
+  const heading = document.querySelector("h1").textContent;
+  const labels = [...menu.children].map(el => el.textContent);
+  const frame = () => new Promise(requestAnimationFrame);
+  const active = () => window.__divPointers?.app;
+  const check = (ok, message) => { if (!ok) throw Error(message); };
+  const item = (app, label) => app?.model?.items.find(i => i.kind === "text" && i.text === label);
+  const painted = (app, label) => {
+    const i = item(app, label);
+    return i?.done && i.node?.isConnected && i.node.textContent.trim() === label;
+  };
+  async function until(fn, message, timeout = 20000) {
+    const end = performance.now() + timeout;
+    while (performance.now() < end) { const result = fn(); if (result) return result; await frame(); }
+    throw Error(message);
+  }
+  let clicks = 0;
+  toggle.addEventListener("click", e => {
+    check(e.isTrusted, "Expected a native activation");
+    clicks++;
+    menu.hidden = !menu.hidden;
+    toggle.setAttribute("aria-expanded", String(!menu.hidden));
+  });
+  async function activate(key = "click") {
+    const count = clicks;
+    if (window.testLiveInput) await window.testLiveInput(key);
+    else {
+      document.title = "Please " + (key === "click" ? "click Menu" : "press " + key + " on Menu");
+      toggle.focus({ preventScroll: true });
+      await until(() => clicks > count, "No manual input", 90000);
+    }
+    check(clicks === count + 1, "Lost or duplicated native activation");
+  }
+
+  const core = createSwarmCursors({ button: false, hud: false, sound: false, companion: false,
+    auto: true, autoDelay: 0, autoReveal: true, autoRevealDelay: 1500,
+    drawScope: "scroll", liveInteractions: true });
+  const checks = [];
+  let animation = 0;
+  try {
+    const app = await until(() => active()?.engine?.started && active(), "No initial drawing");
+    const host = app.view.host, seenHosts = new Set([host]);
+    await until(() => painted(app, heading) && !app.engine.backlog(), "First screen never finished");
+    check(!app.complete && scrollY === 0 && !item(app, labels[0]), "Menu or unseen work was drawn at startup");
+    let lostHeading = false;
+    function monitor() {
+      const current = active();
+      if (current) seenHosts.add(current.view.host);
+      if (host.isConnected && !app.complete && !painted(app, heading)) lostHeading = true;
+      animation = requestAnimationFrame(monitor);
+    }
+    monitor();
+    await activate();
+    await until(() => item(app, labels[1]) && !painted(app, labels[1]), "No new menu drawing task");
+    await until(() => labels.every(label => painted(app, label)), "Opened menu didn't paint");
+    const drawn = item(app, labels[0]).node;
+    const textBox = el => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+    const realRect = textBox(menu.firstElementChild), drawnRect = textBox(drawn);
+    check(Math.abs(realRect.left - drawnRect.left) < 3 && Math.abs(realRect.top - drawnRect.top) < 3,
+      "Menu text was painted away from the real target");
+    checks.push("Native open schedules new menu work and draws at the live location");
+
+    await activate("Enter");
+    await until(() => labels.every(label => !item(app, label)) && !drawn.isConnected, "Closed menu left a ghost");
+    await activate("Space");
+    await until(() => item(app, labels[1]) && !item(app, labels[1]).done, "Second opening skipped in-flight work");
+    await activate();
+    await until(() => labels.every(label => !item(app, label)), "Cancelled menu tasks survived");
+    // A stale generator must not paint the just-closed panel on a later frame.
+    await new Promise(resolve => setTimeout(resolve, 450));
+    check(!host.shadowRoot.querySelector(".over").textContent.includes(labels[0]), "Late menu paint");
+    check(!lostHeading && active() === app && !app.complete && scrollY === 0, "Menu change reset drawing or scroll");
+    checks.push("Closing and fast reversal retire old menu work; completed page content stays painted");
+
+    scrollTo(0, document.scrollingElement.scrollHeight);
+    await until(() => app.complete && painted(app, "Bottom of the page"), "Remaining scroll work never finished");
+    const bottom = scrollY;
+    check(host.isConnected, "Missed the complete-to-reveal interval");
+    await activate("Enter");
+    await frame(); await frame();
+    const s = getComputedStyle(host);
+    check(!host.isConnected || s.display === "none" || s.visibility === "hidden" || +s.opacity < .02,
+      "A completed snapshot still covers newly opened native content");
+    await until(() => !host.isConnected, "Completed drawing masked native controls");
+    check(!menu.hidden && !item(app, labels[0]) && !lostHeading && Math.abs(bottom - scrollY) <= 1,
+      "An interaction after completion accidentally restarted or re-scrolled the drawing");
+    await activate();
+    await frame(); await frame();
+    check(menu.hidden && !active() && !document.querySelector("div-pointers") && seenHosts.size === 1,
+      "An interaction after reveal created a new drawing");
+    checks.push("Normal scrolling completes the page; subsequent menus use only native input");
+    document.title = "PASS";
+  } catch (e) {
+    document.title = "FAIL: " + e.message;
+  } finally {
+    cancelAnimationFrame(animation);
+    core.destroy();
+    const result = document.createElement("pre");
+    result.textContent = [document.title, ...checks].join("\n");
+    document.body.append(result);
+  }
+</script>

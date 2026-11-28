@@ -84,6 +84,8 @@ export interface SwarmCursorsOptions {
   companionMode?: "follow" | "replace";
   /** Hide the drawing cursors, leaving outlines and the companion cursor visible. Default: false. */
   hideWorkerPointers?: boolean;
+  /** Incorporate changes made by real controls into an unfinished drawing. Default: false. */
+  liveInteractions?: boolean;
   /** Draw this viewport, or keep drawing as the visitor scrolls. Set autoReveal separately. Does not change explicit replay(). */
   drawScope?: SwarmCursorsDrawScope;
   /** Fade back to the real page when the rebuild completes. Default: true (false when hud is true). */
